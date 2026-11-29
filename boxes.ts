@@ -381,8 +381,21 @@ export function buildBoxes(input: BuildBoxesInput): Box[] {
     });
   }
 
+  // Esquinero recto: el bajo del muro A que llega al rincón lleva una puerta falsa metida delante del bajo del brazo (B o C).
+  // Cuando los dos son módulos (con puertas), el primer bajo del brazo se acorta 20 mm por el lado de la esquina para dejarle
+  // espacio a esa puerta falsa y que su costado no quede pegado a la estructura del otro módulo.
+  const HOLGURA_PUERTA_FALSA = 20;
+  const convertidoBajo = (m: KitchenModule) => m.type === 'LOWER' && !!m.detailed && !!m.frontsLayout && !m.cornerArm && m.depth >= 60;
+  const conPuertaFalsa = (w: 'B' | 'C') => modules.some(a => a.wall === 'A' && convertidoBajo(a) && (a.frontsLayout === 'door1' || a.frontsLayout === 'door2')
+    && (w === 'B' ? a.positionX < 250 && a.width >= LOWER_DEPTH - a.positionX + 10 + 300 : a.positionX + a.width > wallA - 250 && a.width >= LOWER_DEPTH - (wallA - a.positionX - a.width) + 10 + 300));
+  const modulosBox = modules.map(m => {
+    if ((m.wall !== 'B' && m.wall !== 'C') || !convertidoBajo(m) || m.positionX > 1 || m.width <= HOLGURA_PUERTA_FALSA + 100) return m;
+    if (!(m.wall === 'B' ? hasB : hasC) || !conPuertaFalsa(m.wall)) return m;
+    return { ...m, positionX: m.positionX + HOLGURA_PUERTA_FALSA, width: m.width - HOLGURA_PUERTA_FALSA };
+  });
+
   // --- Módulos ---
-  modules.forEach(mod => {
+  modulosBox.forEach(mod => {
     const isl = mod.wall === 'Island' ? (input.islands ?? []).find(i => i.id === mod.islandId) : undefined;
     if (mod.wall === 'Island' && !isl) return; // módulo de una isla que ya no está activa
     const boxWall: WallName = mod.wall === 'Island' ? 'A' : mod.wall;
@@ -803,6 +816,17 @@ export function buildBoxes(input: BuildBoxesInput): Box[] {
         id: `${mod.uniqueId}-arm`, name: `${mod.label ? mod.label + ' ' : ''}${mod.name} (brazo)`, kind, wall: ar.wall,
         x: pa.x, y: pa.y, z, sx: pa.sx, sy: pa.sy, sz: mod.height, facing: pa.facing, moduleId: mod.uniqueId,
       });
+      // Esquinero en L con puertas unidas con bisagra en la mitad: una hoja sobre el muro A y otra sobre el brazo, juntas en la esquina interior
+      // (abierto = sin puertas). El aéreo cuelga la pestaña; el bajo lleva la luz del mesón.
+      if (mod.detailed && mod.frontsLayout === 'corner-l') {
+        const Tf = FRONT_THICKNESS, up = mod.type === 'UPPER';
+        const tab = up && input.aereoAbre !== 'alras' ? UPPER_DOOR_TAB : 0;
+        const zf = up ? z - tab : z, hf = up ? mod.height + tab : mod.height - (conNariz ? FRONT_LOWER_BOTTOM_CUT : 30);
+        const xa0 = ar.wall === 'B' ? p.x + ar.depth + 1 : p.x + 1, xa1 = ar.wall === 'B' ? p.x + p.sx - 1 : p.x + p.sx - ar.depth - 1;
+        const y0 = Math.max(p.y + p.sy, pa.y) + 1, y1 = pa.y + pa.sy - 1;
+        if (xa1 - xa0 > 20) boxes.push({ id: `front-${up ? 'upper' : 'lower'}-${mod.uniqueId}-0`, name: `Puerta A ${mod.label ?? ''}`.trim(), kind: 'front', wall: 'A', x: xa0, y: p.y + p.sy, z: zf, sx: xa1 - xa0, sy: Tf, sz: hf, facing: null, moduleId: mod.uniqueId });
+        if (y1 - y0 > 20) boxes.push({ id: `front-${up ? 'upper' : 'lower'}-${mod.uniqueId}-1`, name: `Puerta ${ar.wall} ${mod.label ?? ''}`.trim(), kind: 'front', wall: ar.wall, x: ar.wall === 'B' ? pa.x + pa.sx : pa.x - Tf, y: y0, z: zf, sx: Tf, sy: y1 - y0, sz: hf, facing: null, moduleId: mod.uniqueId });
+      }
     }
   });
 

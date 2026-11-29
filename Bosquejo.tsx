@@ -3,6 +3,7 @@ import { SECTIONS, SectionId } from './sections';
 import type { LayoutType } from './types';
 import { LecturaBoceto, ModuloDibujado, Pistas, PISTAS_AUTO, ProductoLeido, leerBoceto } from './bocetoIA';
 import { GuiaBoceto } from './GuiaBoceto';
+import { MiniEspacio } from './MiniEspacio';
 import { CATALOGO, colorDeCatalogo } from './colores';
 
 /**
@@ -624,17 +625,6 @@ export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo,
                     </div>
                   </div>
 
-                  {d.producto === 'cocinas' && d.nevera !== 'no' && (
-                    <div className="rounded-xl bg-indigo-50/60 border border-indigo-200 p-3.5 space-y-2">
-                      <div className="text-xs font-semibold text-slate-900">Medidas de la nevera</div>
-                      <div className="grid grid-cols-3 gap-2.5">
-                        <Num label="Ancho (mm)" value={d.neveraAncho ?? 0} onChange={v => setD(x => ({ ...x, neveraAncho: v > 0 ? v : undefined }))} />
-                        <Num label="Alto (mm)" value={d.neveraAlto ?? 0} onChange={v => setD(x => ({ ...x, neveraAlto: v > 0 ? v : undefined }))} />
-                        <Num label="Espacio (mm)" value={d.neveraEspacio ?? 0} onChange={v => setD(x => ({ ...x, neveraEspacio: v > 0 ? v : undefined }))} />
-                      </div>
-                    </div>
-                  )}
-
                   {avisos.filter(a => a.bloquea).map((a, i) => (
                     <div key={i} className="text-xs font-medium rounded-xl px-3.5 py-2.5 border text-rose-700 bg-rose-50 border-rose-200">{a.texto}</div>
                   ))}
@@ -677,6 +667,15 @@ export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo,
                         <Corregir d={d} set={setD} onListo={() => setCorrigiendo(null)} />
                       ) : (
                         <>
+                          {d.producto !== 'puertas' && d.forma !== 'STRAIGHT' && (
+                            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+                              <div className="text-[11px] text-slate-500">
+                                Vista superior: <b>A</b> es el muro del fondo{conB(d) && <>, <b>B</b> el de la izquierda</>}{conC(d) && <>, <b>C</b> el de la derecha</>}. Cambia con "Brazo a la izquierda / derecha".
+                              </div>
+                              <MiniEspacio wallA={d.A} wallB={d.B} wallC={d.C} armB={conB(d)} armC={conC(d)} izq={d.muroIzq} der={d.muroDer}
+                                appliances={[]} modules={[]} columns={[]} islands={[]} puntos={[]} />
+                            </div>
+                          )}
                           <ListaChequeo items={checklist(d, q, editados[k] ?? [], setD, marcar, () => setCorrigiendo(k))} />
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <button type="button" onClick={() => setCorrigiendo(k)} className="text-xs font-medium text-indigo-600 hover:underline">Editar todo manualmente</button>

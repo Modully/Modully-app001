@@ -112,6 +112,7 @@ const REGLAS_PLANTA = `
 VISTA SUPERIOR (PLANTA):
 - Si el dibujo se ve desde arriba, el "0" marca la esquina de origen. La cota larga del muro de arriba es el muro A; si un tramo (como el espacio de la nevera) está acotado aparte sobre el mismo muro, SUMA ese tramo al muro A. La cota vertical que baja por un lado es el LARGO del muro B (o C): NUNCA es la altura del piso al techo. En una planta no hay altura: alto = null salvo que esté escrita aparte como "alto", "h" o "techo".
 - Dos muros dibujados en esquina forman una L: forma = L_SHAPE; el brazo es "left" si el muro que baja está a la izquierda y "right" si está a la derecha.
+- En una FOTO (o dibujo en perspectiva) de un rincón, el muro del fondo (el que se ve de frente, con la nevera o la estufa) es el muro A; el brazo es el otro muro que sale de ese rincón hacia quien mira: "left" si ese muro queda a la izquierda de la imagen, "right" si queda a la derecha. No lo confundas con el lado donde está la nevera.
 - Las distancias del gas, el agua y la electricidad se miden desde el 0 a lo largo del muro donde se dibujó el punto: si la línea del punto sale del muro de arriba es el muro A; si sale del muro lateral, es B o C.
 - El agua y el desagüe son puntos distintos: no copies uno en el otro. Si solo se dibuja el agua, desague = null.
 - Los sombreados con rayitas en las esquinas o en los extremos son muros o columnas de ahí; no los uses para decidir muroIzq o muroDer si el dibujo es una planta con dos muros en L.`;

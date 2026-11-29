@@ -4,11 +4,12 @@ import { OrbitControls, ContactShadows, Edges, Environment, Lightformer } from '
 import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { Sparkles, Check, Download, Share2, Sun, Sunset, Loader2, Box as BoxIcon, Image as ImageIcon, Upload, X as XIcon } from 'lucide-react';
-import { applianceCenter, counterTopZ, findModuleBox, type Box } from './boxes';
+import { applianceCenter, counterTopZ, findModuleBox, CORNER_BLIND_OFFSET, type Box } from './boxes';
 import type { Appliance, KitchenModule } from './types';
 import { hexConVeta, hexDe } from './colores';
 import { texturaVeta } from './veta';
-import { claveIAConfigurada, fotoConIA, fotoEnEspacioReal } from './fotoIA';
+import { claveIAConfigurada, fotoConIA, fotoEnEspacioReal, Referencia, TIPOS_REFERENCIA, MAX_REFERENCIAS } from './fotoIA';
+import { Aperturable, aperturasDeFrentes, resolverContactos } from './KitchenViewer3D';
 
 RectAreaLightUniformsLib.init();
 
@@ -317,6 +318,10 @@ export const RenderVista: React.FC<{
   appliances?: Appliance[];
   modules?: KitchenModule[];
   wallA?: number;
+  wallB?: number;
+  wallC?: number;
+  layout?: string;
+  lArm?: 'left' | 'right';
   spaceHeight?: number;
   zocaloHeight?: number;
   faceColor: string;
@@ -331,6 +336,10 @@ export const RenderVista: React.FC<{
   appliances = [],
   modules = [],
   wallA = 3600,
+  wallB,
+  wallC,
+  layout,
+  lArm,
   spaceHeight = 2400,
   zocaloHeight = 100,
   faceColor,
@@ -384,6 +393,29 @@ export const RenderVista: React.FC<{
     };
     lector.readAsDataURL(f);
   };
+  // Imágenes extra que el cliente quiere ver en su render (su nevera, el horno, una ventana…): cada una con lo que es y una nota
+  const [refs, setRefs] = useState<Referencia[]>([]);
+  const [arrastrandoRef, setArrastrandoRef] = useState(false);
+  const agregarRefs = (files?: FileList | File[] | null) => {
+    const lista = [...(files ?? [])].filter(f => f.type.startsWith('image/'));
+    lista.forEach(f => {
+      const lector = new FileReader();
+      lector.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const k = Math.min(1, 1024 / Math.max(img.width, img.height)); // las referencias van más pequeñas que la foto del espacio
+          const cv = document.createElement('canvas');
+          cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+          cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height);
+          const url = cv.toDataURL('image/jpeg', 0.85);
+          setRefs(prev => (prev.length >= MAX_REFERENCIAS ? prev : [...prev, { id: Math.random().toString(36).slice(2, 9), url, tipo: 'nevera' }]));
+        };
+        img.src = String(lector.result);
+      };
+      lector.readAsDataURL(f);
+    });
+  };
+  const cambiarRef = (id: string, patch: Partial<Referencia>) => setRefs(prev => prev.map(r => (r.id === id ? { ...r, ...patch } : r)));
   const lienzo = useRef<HTMLDivElement>(null);
   const controles = useRef<any>(null);
 
@@ -392,6 +424,13 @@ export const RenderVista: React.FC<{
     () => new Set(boxes.filter(b => b.moduleId && (b.kind === 'panel' || b.kind === 'front')).map(b => b.moduleId!)),
     [boxes],
   );
+  // Puertas y cajones que se abren (los mismos del visor 3D, con su bisagra, su ángulo y sin atravesar nada)
+  const [abrirPuertas, setAbrirPuertas] = useState(false);
+  const aperturas = useMemo(
+    () => aperturasDeFrentes(boxes, b => [(b.x + b.sx / 2) / 1000, (b.z + b.sz / 2) / 1000, (b.y + b.sy / 2) / 1000], spaceHeight / 1000),
+    [boxes, spaceHeight],
+  );
+  const angulosAbiertos = useMemo(() => resolverContactos(aperturas.info, () => abrirPuertas), [aperturas, abrirPuertas]);
   const sinkCutouts = useMemo(
     () => boxes.filter(b => b.kind === 'counter').flatMap(b => (b.cutouts ?? []).filter(c => c.label === 'Poceta')),
     [boxes],
@@ -445,14 +484,43 @@ export const RenderVista: React.FC<{
     const pisoSel = PISOS_IA.find(x => x.id === pisoIA) ?? PISOS_IA[0];
     const luzSel = LUCES_IA.find(x => x.id === luzIA) ?? LUCES_IA[0];
     setIa(prev => ({ ...prev, estado: 'generando', error: undefined }));
+    // lo que tiene el diseño y la IA no puede omitir (la poceta con su grifería es lo que más se le pierde)
+    const hay = (t: string) => appliances.some(a => a.active && a.type === t);
+    const elementos = {
+      poceta: hay('sink') || modules.some(m => m.islandId && m.isSinkCabinet),
+      estufa: hay('stove') || modules.some(m => m.islandId && m.isStoveCabinet),
+      campana: hay('hood-under'),
+      nevera: hay('fridge'),
+    };
+    // medidas del modelado (muros, altura, electrodomésticos y módulos) para que la IA las cruce con las cotas de la foto del espacio
+    const NOM: Record<string, string> = { fridge: 'Nevera', stove: 'Estufa', sink: 'Poceta', dishwasher: 'Lavavajillas', 'hood-under': 'Campana', oven: 'Horno', 'oven-compact': 'Horno corto', pantry: 'Alacena' };
+    const conB = layout === 'U_SHAPE' || (layout === 'L_SHAPE' && lArm !== 'right'), conC = layout === 'U_SHAPE' || (layout === 'L_SHAPE' && lArm === 'right');
+    const lineas: string[] = [
+      `Forma: ${layout === 'U_SHAPE' ? 'en U' : layout === 'L_SHAPE' ? `en L (brazo a la ${lArm === 'right' ? 'derecha: muro C' : 'izquierda: muro B'})` : 'recta'}`,
+      `Muro A (el del fondo): ${Math.round(wallA)}${conB && wallB ? ` · Muro B (izquierda): ${Math.round(wallB)}` : ''}${conC && wallC ? ` · Muro C (derecha): ${Math.round(wallC)}` : ''} · Altura del piso al techo: ${Math.round(spaceHeight)}`,
+    ];
+    const topMeson = Math.max(0, ...boxes.filter(b => b.kind === 'counter' && b.id.startsWith('counter-')).map(b => b.z + b.sz));
+    if (topMeson > 0) lineas.push(`Mesón a ${Math.round(topMeson)} del piso`);
+    (['A', 'B', 'C'] as const).forEach(w => {
+      const bajos = modules.filter(m => m.wall === w && m.type === 'LOWER').sort((a, b) => a.positionX - b.positionX).map(m => Math.round(m.width));
+      const altos = modules.filter(m => m.wall === w && m.type === 'UPPER').sort((a, b) => a.positionX - b.positionX).map(m => Math.round(m.width));
+      if (bajos.length) lineas.push(`Bajos del muro ${w}, desde la esquina: ${bajos.join(' + ')}`);
+      if (altos.length) lineas.push(`Aéreos del muro ${w}, desde la esquina: ${altos.join(' + ')}`);
+    });
+    appliances.filter(a => a.active && a.wall !== 'Island').forEach(a => lineas.push(`${NOM[a.type] ?? a.type} en el muro ${a.wall}: ${Math.round(a.width)} de ancho${a.height ? ` × ${Math.round(a.height)} de alto` : ''}, a ${Math.round(a.distance + (a.wall === 'A' ? 0 : CORNER_BLIND_OFFSET))} de la esquina del fondo`));
+    const medidas = lineas.join('\n');
     try {
       const foto = modoIA === 'real' && fotoReal
-        ? await fotoEnEspacioReal({ imagenPng: c.toDataURL('image/png'), fotoEspacio: fotoReal })
+        ? await fotoEnEspacioReal({ imagenPng: c.toDataURL('image/png'), fotoEspacio: fotoReal, elementos, referencias: refs, puertasAbiertas: abrirPuertas, medidas })
         : await fotoConIA({
           imagenPng: c.toDataURL('image/png'),
           pisoPrompt: pisoSel.prompt,
           luzPrompt: luzSel.prompt,
           producto: nombre,
+          elementos,
+          referencias: refs,
+          puertasAbiertas: abrirPuertas,
+          medidas,
         });
       setIa({ estado: 'lista', foto });
       setVerFotoIA(true);
@@ -589,6 +657,15 @@ export const RenderVista: React.FC<{
             title="Alternar entre vista previa y acabado realista 3D"
           >
             {realista ? 'Acabado realista' : 'Vista previa'}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setVerFotoIA(false); setAbrirPuertas(a => !a); }}
+            disabled={aperturas.info.size === 0}
+            className={`rounded-xl px-3 py-2 text-xs border transition-colors disabled:opacity-50 ${!verFotoIA && abrirPuertas ? 'text-indigo-600 bg-indigo-50 border-indigo-200 font-semibold' : 'bg-white hover:bg-slate-50 text-slate-600 border-slate-200 font-medium'}`}
+            title={aperturas.info.size === 0 ? 'Convierte los cubos a módulos (con puertas) para poder abrirlos' : 'Abre las puertas y los cajones: la foto de IA sale con ellos abiertos'}
+          >
+            {abrirPuertas ? 'Cerrar puertas' : 'Abrir puertas'}
           </button>
           <button
             type="button"
@@ -741,13 +818,18 @@ export const RenderVista: React.FC<{
               );
             }
             const showEdge = b.kind === 'front' || (!realista && papel !== 'muro');
-            return (
+            const malla = (
               <mesh key={b.id} position={[(b.x + b.sx / 2) / 1000, (b.z + b.sz / 2) / 1000, (b.y + b.sy / 2) / 1000]} castShadow={papel !== 'muro'} receiveShadow>
                 <boxGeometry args={[b.sx / 1000, b.sz / 1000, b.sy / 1000]} />
                 {matPara(papel)}
                 {showEdge && <Edges threshold={25} color={realista ? '#1c1917' : '#000000'} transparent opacity={realista ? 0.14 : 0.18} />}
               </mesh>
             );
+            // un frente (o las piezas de la caja de un cajón) se mueve con su apertura: puerta que gira o cajón que sale
+            const ap = aperturas.info.get(b.id) ?? (aperturas.cajonDe.get(b.id) ? aperturas.info.get(aperturas.cajonDe.get(b.id)!) : undefined);
+            return ap
+              ? <Aperturable key={b.id} abierto={abrirPuertas} info={angulosAbiertos.has(b.id) ? { ...ap, angulo: angulosAbiertos.get(b.id) } : ap}>{malla}</Aperturable>
+              : malla;
           })}
 
           {/* Electrodomésticos y detalles realistas (poceta, grifería, estufa, nevera, campana) */}
@@ -929,6 +1011,46 @@ export const RenderVista: React.FC<{
             <p className="text-[11px] text-slate-400">Tip: Gira el 3D en un ángulo similar al de tu foto antes de generar.</p>
           </div>
         )}
+
+        {/* Ingredientes extra del render: fotos de lo que el cliente quiere ver (su nevera, el horno, una ventana…) */}
+        <div className="space-y-2.5 pt-3 border-t border-slate-100">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-xs font-semibold tracking-tight text-slate-700">Más cosas para tu render</span>
+            <span className="text-[11px] text-slate-400">Fotos de la nevera, el horno, una ventana… ({refs.length}/{MAX_REFERENCIAS})</span>
+          </div>
+          {refs.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {refs.map(r => (
+                <div key={r.id} className="flex gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-2">
+                  <img src={r.url} alt={TIPOS_REFERENCIA.find(t => t.id === r.tipo)?.label ?? 'Referencia'} className="h-16 w-16 object-cover rounded-lg border border-slate-200 shrink-0" />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <select value={r.tipo} onChange={e => cambiarRef(r.id, { tipo: e.target.value })} aria-label="Qué es esta imagen"
+                        className="min-w-0 flex-1 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 outline-none focus:border-indigo-500">
+                        {TIPOS_REFERENCIA.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+                      </select>
+                      <button type="button" onClick={() => setRefs(prev => prev.filter(x => x.id !== r.id))} aria-label="Quitar imagen" className="text-rose-600 hover:text-rose-700 p-1"><XIcon size={14} /></button>
+                    </div>
+                    <input value={r.nota ?? ''} onChange={e => cambiarRef(r.id, { nota: e.target.value })} placeholder="Nota (opcional): color, modelo, dónde va"
+                      className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs text-slate-700 outline-none focus:border-indigo-500" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {refs.length < MAX_REFERENCIAS && (
+            <label
+              onDragOver={e => { e.preventDefault(); setArrastrandoRef(true); }}
+              onDragLeave={() => setArrastrandoRef(false)}
+              onDrop={e => { e.preventDefault(); setArrastrandoRef(false); agregarRefs(e.dataTransfer.files); }}
+              className={`flex items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-3 text-xs cursor-pointer transition-colors ${arrastrandoRef ? 'border-indigo-400 bg-indigo-50 text-indigo-600' : 'border-slate-200 bg-slate-50/60 hover:bg-slate-50 text-slate-500'}`}
+            >
+              <Upload size={15} />
+              <span className="font-medium">Agregar imágenes (puedes elegir varias)</span>
+              <input type="file" accept="image/*" multiple className="hidden" onChange={e => { agregarRefs(e.target.files); e.target.value = ''; }} />
+            </label>
+          )}
+        </div>
 
         {/* Selector visual compacto de Piso y Luz */}
         {modoIA === 'estudio' && (

@@ -2196,7 +2196,7 @@ const avanceDe = (grupo: string, meta: number, dt: number, t: number) => {
   return r.v;
 };
 
-const Aperturable: React.FC<{ abierto: boolean; info: InfoApertura; children: React.ReactNode }> = ({ abierto, info, children }) => {
+export const Aperturable: React.FC<{ abierto: boolean; info: InfoApertura; children: React.ReactNode }> = ({ abierto, info, children }) => {
   const g = useRef<THREE.Group>(null);
   const cur = useRef(0); // puertas: ángulo actual (rad)
   const q = useMemo(() => new THREE.Quaternion(), []);
@@ -3501,6 +3501,7 @@ interface KitchenViewer3DProps {
   onSplitDepth?: (id: string) => void;
   onExtendFace?: (id: string, face: FaceKey) => void;
   onJoinCorner?: (aId: string, armId: string) => void;
+  onSetCornerFronts?: (id: string, layout: 'open' | 'corner-l') => void; // frentes del esquinero en L: abierto o puertas unidas con bisagra
   onMergeModules?: (aId: string, bId: string) => void; // unir dos cubos contiguos del mismo nivel en uno solo
   onSplitCorner?: (id: string) => void;
   onEditCornerArm?: (id: string, width: number) => void;
@@ -3525,7 +3526,7 @@ interface KitchenViewer3DProps {
 export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
   wallThickMm, puertaApi, colores, verCorte,
   layout, lArm, wallA, wallB, wallC, spaceHeight, floorWidth, floorLength, modules: modulesIn, boxes: boxesIn, appliances, puntos = [], onAbrirIsla, hasIsland, island, islands = [], onEditIsland, onEditWall, closetForm, fitApi, onDeleteIsland, viewMode, hasZocalo, zocaloHeight = 100,
-  hasLeftClosure, hasRightClosure, counterExtras, onMergeModules, onDeleteModule, onSplitModule, onEditModuleDimension, onEditModuleMeasure, onSetModuleTopEdge, onSetModuleVistos, onSetModuleFronts, onSplitHorizontal, onSplitDepth, onExtendFace, onJoinCorner, onSplitCorner, onEditCornerArm, counterSettings, onEditCounter, onDragModule, onResizeEdge, onMoveAppliance, visibility, collisions = [], measureMode = false, aperturaModo = 'off', onGuardarModulo, onAjustarPieza, infoPieza, divisiones, onDivision, laminaPiezas = { largo: 2400, ancho: 1800 }, onResizeJunction
+  hasLeftClosure, hasRightClosure, counterExtras, onMergeModules, onDeleteModule, onSplitModule, onEditModuleDimension, onEditModuleMeasure, onSetModuleTopEdge, onSetModuleVistos, onSetModuleFronts, onSplitHorizontal, onSplitDepth, onExtendFace, onJoinCorner, onSetCornerFronts, onSplitCorner, onEditCornerArm, counterSettings, onEditCounter, onDragModule, onResizeEdge, onMoveAppliance, visibility, collisions = [], measureMode = false, aperturaModo = 'off', onGuardarModulo, onAjustarPieza, infoPieza, divisiones, onDivision, laminaPiezas = { largo: 2400, ancho: 1800 }, onResizeJunction
 }) => {
   const controlsRef = useRef<any>(null);
   // botones Isla y Muros de la barra de vistas: ocultan las islas (con su mesón, campana y piezas) y los muros
@@ -3553,6 +3554,12 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
   useEffect(() => { setAbiertosSolos({}); }, [aperturaModo]);
   // Dos módulos elegidos con Shift + clic para unirlos en un esquinero en L
   const [pair, setPair] = useState<string[]>([]);
+  // Formulario de los frentes de un esquinero en L: se abre al unirlo; con el lado corto de menos de 100 mm viene marcado "abierto"
+  const [formEsq, setFormEsq] = useState<{ id: string; corto: number; tipo: 'open' | 'corner-l' } | null>(null);
+  const abrirFormEsq = (id: string, ancho: number, prof: number, brazo: number, profBrazo: number, actual?: KitchenModule['frontsLayout']) => {
+    const corto = Math.round(Math.min(ancho - profBrazo, brazo - prof));
+    setFormEsq({ id, corto, tipo: actual === 'open' || actual === 'corner-l' ? actual : corto < 100 ? 'open' : 'corner-l' });
+  };
   const ultimoToque = useRef<{ id: string; t: number } | null>(null); // último módulo tocado: el triple clic cae sobre el formulario que abre el doble clic, así que se detecta en la ventana
   const selectModule = (id: string, additive?: boolean) => {
     ultimoToque.current = { id, t: Date.now() };
@@ -5409,7 +5416,10 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
             <div className={`flex items-center justify-center flex-wrap gap-x-3 gap-y-2 w-max max-w-full px-4 py-2.5 rounded-2xl shadow-xl border-2 border-white text-white text-[12px] font-black ${info ? (info.ok ? 'bg-amber-500' : 'bg-red-500') : 'bg-indigo-600'}`}>
               <span>{info ? info.msg : `Esquinero en L ${Math.round(single!.width)} × ${Math.round(single!.cornerArm!.width)}`}</span>
               {info?.ok && (
-                <button className="px-3 py-1 rounded-xl bg-white text-amber-600 hover:bg-amber-50" onClick={() => { if (info!.merge) onMergeModules?.(info!.a!.uniqueId, info!.arm!.uniqueId); else onJoinCorner?.(info!.a!.uniqueId, info!.arm!.uniqueId); setPair([]); setSelectedId(info!.a!.uniqueId); }}>Unir</button>
+                <button className="px-3 py-1 rounded-xl bg-white text-amber-600 hover:bg-amber-50" onClick={() => { if (info!.merge) onMergeModules?.(info!.a!.uniqueId, info!.arm!.uniqueId); else { onJoinCorner?.(info!.a!.uniqueId, info!.arm!.uniqueId); abrirFormEsq(info!.a!.uniqueId, info!.a!.width, info!.a!.depth, info!.arm!.width, info!.arm!.depth); } setPair([]); setSelectedId(info!.a!.uniqueId); }}>Unir</button>
+              )}
+              {!info && (
+                <button className="px-3 py-1 rounded-xl bg-white text-indigo-600 hover:bg-indigo-50" onClick={() => abrirFormEsq(single!.uniqueId, single!.width, single!.depth, single!.cornerArm!.width, single!.cornerArm!.depth, single!.frontsLayout)}>Frentes</button>
               )}
               {!info && (
                 <button className="px-3 py-1 rounded-xl bg-white text-indigo-600 hover:bg-indigo-50" onClick={() => { onSplitCorner?.(single!.uniqueId); setSelectedId(null); }}>Separar</button>
@@ -5419,6 +5429,28 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
           </div>
         );
       })()}
+
+      {formEsq && (
+        <div className="absolute inset-0 z-[600] flex items-center justify-center bg-slate-900/30 p-4" onClick={() => setFormEsq(null)}>
+          <div className="w-[min(92%,26rem)] rounded-2xl bg-white p-5 shadow-2xl border border-slate-200 space-y-3" onClick={e => e.stopPropagation()}>
+            <div>
+              <div className="text-sm font-semibold text-slate-900">Frentes del esquinero en L</div>
+              <div className="text-xs text-slate-500 mt-0.5">El lado corto mide {formEsq.corto} mm{formEsq.corto < 100 ? ': no cabe una puerta útil.' : '.'}</div>
+            </div>
+            {([['open', 'Abierto', 'Sin puertas: se ve el interior del rincón.'], ['corner-l', 'Puertas unidas con bisagra', 'Una hoja sobre cada lado, unidas en la esquina con bisagra en la mitad.']] as const).map(([k, t, d]) => (
+              <button key={k} type="button" onClick={() => setFormEsq(f => (f ? { ...f, tipo: k } : f))}
+                className={`w-full text-left rounded-xl border px-3.5 py-2.5 transition-colors ${formEsq.tipo === k ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+                <div className="text-xs font-semibold text-slate-900">{t}</div>
+                <div className="text-[11px] text-slate-500">{d}</div>
+              </button>
+            ))}
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setFormEsq(null)} className="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100">Ahora no</button>
+              <button type="button" onClick={() => { onSetCornerFronts?.(formEsq.id, formEsq.tipo); setFormEsq(null); }} className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800">Aplicar</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

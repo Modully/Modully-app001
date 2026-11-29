@@ -954,10 +954,10 @@ export default function App() {
     // Closet fit: las placas representativas de los cuerpos configurados pasan a ser las piezas reales (y al revés)
     if (isFitSection) { setFit(f => ({ ...f, converted: !f.converted })); return; }
     setModules(prev => {
-      const allDone = prev.length > 0 && prev.every(m => m.detailed || m.cornerArm);
+      const allDone = prev.length > 0 && prev.every(m => m.detailed || (m.cornerArm && !m.frontsLayout));
       if (allDone) return prev.map(m => ({ ...m, detailed: false })); // vuelve a cubos
       return prev.map(m => {
-        if (m.cornerArm) return { ...m, detailed: false }; // el esquinero en L aún no se convierte
+        if (m.cornerArm) return { ...m, detailed: !!m.frontsLayout }; // el esquinero en L lleva los frentes que se eligieron al unirlo (abierto o puertas unidas)
         let layout: KitchenModule['frontsLayout'];
         if (m.depth < 60) layout = undefined; // un cubre-columna casi sin fondo no lleva módulo
         else if (m.muebleHorno) layout = 'oven';
@@ -1446,7 +1446,7 @@ export default function App() {
   /**
    * Refactor: Lógica de modulación automática (Matemática) con Estrategias, SOBRENEVERA, MUEBLE ESTUFA, ALACENAS y MUEBLE CAMPANA
    */
-  const runAutoModulation = useCallback((currentAppliances: Appliance[], strategy: OptimizationStrategy = 'efficiency', cortesA?: number[], cortesAltos?: number[], frentes?: { bajos: string[]; altos: string[] }) => {
+  const runAutoModulation = useCallback((currentAppliances: Appliance[], strategy: OptimizationStrategy = 'efficiency', cortesA?: number[], cortesAltos?: number[], frentes?: { bajos: string[]; altos: string[] }, soloCalcular = false): KitchenModule[] | undefined => {
     const newModules: KitchenModule[] = [];
     
     // Preservar módulos especiales activos (tipo TALL)
@@ -1970,8 +1970,11 @@ export default function App() {
       newModules.filter(m => m.isFridgeCabinet).forEach(m => { m.detailed = true; m.frontsLayout = m.width < 450 ? 'upper-door1' : 'upper-door2-h'; });
     }
 
+    // soloCalcular: devuelve el diseño sin aplicarlo (Optimizar lo prueba con cada estrategia y se queda con el que no choca)
+    if (soloCalcular) return [...newModules, ...specialModulesActive];
     setModules([...newModules, ...specialModulesActive]);
     setCounterExtras({}); // al optimizar se recalcula todo: los ajustes manuales del mesón (cascadas, salpicaderos laterales) se reinician
+    return undefined;
   }, [wallA, wallB, wallC, layout, lArm, activeIslands, columns, cfg, currentBaseModuleHeight, currentUpperModuleHeight, spaceHeight, modules, activeWall, hasDilatation, dilatationGap, hasLeftClosure, hasRightClosure]);
 
   // Antes de optimizar se revisa que las islas y penínsulas no choquen entre sí ni con los muros de la cocina:
@@ -2054,8 +2057,28 @@ export default function App() {
     const msg = strategy === 'efficiency' ? "Estrategia de Alta Eficiencia..." : (strategy === 'standard' ? "Ajuste Estándar ISO..." : "Modulación Detallada Rítmica...");
     setSuggestMessage(msg);
     await new Promise(resolve => setTimeout(resolve, 800));
-    runAutoModulation(appliances, strategy);
-    setIsSuggesting(false); 
+    // Optimizar olvida el diseño anterior y lo rehace desde cero: prueba la estrategia pedida y, si deja choques, las otras,
+    // y se queda con la que no choca (o la que menos choca)
+    const orden: OptimizationStrategy[] = [strategy, ...(['efficiency', 'standard', 'detailed'] as OptimizationStrategy[]).filter(s => s !== strategy)];
+    let mejor: { mods: KitchenModule[]; pares: ReturnType<typeof collisionPairs> } | null = null;
+    for (const s of orden) {
+      const mods = runAutoModulation(appliances, s, undefined, undefined, undefined, true);
+      if (!mods) continue;
+      const pares = collisionPairs(mods);
+      if (!mejor || pares.length < mejor.pares.length) mejor = { mods, pares };
+      if (pares.length === 0) break;
+    }
+    if (mejor) {
+      setModules(mejor.mods);
+      setCounterExtras({});
+      setAjustesPieza({}); // ajustes a mano de piezas y divisiones del diseño anterior: se olvidan
+      setDivisiones({});
+      if (mejor.pares.length > 0) {
+        const lista = mejor.pares.slice(0, 6).map(([p, q]) => `${p.name} con ${q.name}`);
+        window.alert(`La modulación automática no pudo evitar ${mejor.pares.length} choque(s):\n\n• ${lista.join('\n• ')}${mejor.pares.length > 6 ? '\n• …' : ''}\n\nRevisa la posición de los electrodomésticos, los muros o las columnas y vuelve a optimizar.`);
+      }
+    }
+    setIsSuggesting(false);
     setActiveTab('design');
   };
 
@@ -2415,6 +2438,11 @@ export default function App() {
     });
   };
 
+  // Frentes del esquinero en L: abierto (sin puertas) o con las puertas unidas con bisagra en la mitad
+  const setCornerFronts = (id: string, layout: 'open' | 'corner-l') => {
+    setModules(prev => prev.map(m => (m.uniqueId === id && m.cornerArm ? { ...m, detailed: true, frontsLayout: layout, configType: 'doors', drawerCount: 0 } : m)));
+  };
+
   // Largo del brazo de un esquinero en L (se escribe en la medida del frente del brazo): el módulo siguiente del brazo cede o gana
   // lo mismo, como con la flecha doble; si no hay siguiente, el brazo llega como mucho al final del muro
   const editCornerArmWidth = (id: string, width: number) => {
@@ -2559,11 +2587,12 @@ export default function App() {
 
   // Regla: un cambio hecho a mano (arrastrar, alargar, fondo, alto) no se aplica si crea un choque nuevo con otro módulo
   // o con un electrodoméstico. Los choques que ya existían no bloquean.
-  const collisionKeys = (mods: KitchenModule[]) => new Set(findCollisions(buildBoxes({
+  const collisionPairs = (mods: KitchenModule[]) => findCollisions(buildBoxes({
     layout, wallA, wallB, wallC, spaceHeight, hasZocalo, zocaloHeight, zocaloDepth,
     modules: mods, appliances, hasCounter, counterThickness, counterOverhang, hasSplash, splashHeight, counterExtras, islands: activeIslands, columns, closet: closetInput, fit: fitInput, lArm, hasLeftClosure, hasRightClosure,
     hasDilatation, dilatationGap, dilatationDepth,
-  })).map(([p, q]) => `${p.id}|${q.id}`));
+  }));
+  const collisionKeys = (mods: KitchenModule[]) => new Set(collisionPairs(mods).map(([p, q]) => `${p.id}|${q.id}`));
   const setModulesNoCollision = (update: (prev: KitchenModule[]) => KitchenModule[]) => {
     setModules(prev => {
       const next = update(prev);
@@ -4760,8 +4789,15 @@ export default function App() {
                                       </div>
                                     );
                                   })()}
-                                  <label className="flex flex-col gap-0.5 text-[9px] font-bold text-slate-400" title="Distancia desde el inicio del muro hasta el borde del equipo (mm)">{app.type === 'fridge' ? 'Ajustar posición (mm)' : 'Distancia al inicio (mm)'}
-                                    <input type="number" value={app.distance} onFocus={e => e.currentTarget.select()} onChange={(e) => updateApplianceProp(app.type, 'distance', parseInt(e.target.value) || 0)} onBlur={() => app.wall !== 'Island' && moveAppliance(app.type, app.wall as WallName, app.distance)} className={numMini} /></label>
+                                  {(() => {
+                                    // la cota de la planta va del 0 (esquina) al centro del equipo; el dato interno es el borde, contado tras la esquina ciega de los brazos
+                                    const base = app.wall === 'A' || app.wall === 'Island' ? 0 : CORNER_BLIND_OFFSET;
+                                    const desfase = app.wall === 'Island' ? 0 : base + app.width / 2;
+                                    return (
+                                  <label className="flex flex-col gap-0.5 text-[9px] font-bold text-slate-400" title="Distancia desde el 0 (esquina interior del muro) hasta el centro del equipo (mm): es la misma cota de la vista en planta">{app.type === 'fridge' ? 'Ajustar posición (mm)' : app.wall === 'Island' ? 'Distancia al inicio (mm)' : 'Distancia al centro desde el 0 (mm)'}
+                                    <input type="number" value={Math.round(app.distance + desfase)} onFocus={e => e.currentTarget.select()} onChange={(e) => updateApplianceProp(app.type, 'distance', Math.round((parseInt(e.target.value) || 0) - desfase))} onBlur={() => app.wall !== 'Island' && moveAppliance(app.type, app.wall as WallName, app.distance)} className={numMini} /></label>
+                                    );
+                                  })()}
                                 </div>
                                 {app.type === 'fridge' && layout === 'L_SHAPE' && <div className="text-[9px] font-bold text-indigo-500">En L la nevera no va en la esquina: se ofrece el extremo libre del muro.</div>}
                               </div>
@@ -5990,6 +6026,7 @@ export default function App() {
                   onSplitDepth={splitModuleDepthwise}
                   onExtendFace={extendModuleFace}
                   onJoinCorner={joinCornerModules}
+                  onSetCornerFronts={setCornerFronts}
                   onMergeModules={mergeModules}
                   onSplitCorner={splitCornerModule}
                   onEditCornerArm={editCornerArmWidth}
@@ -6843,6 +6880,10 @@ export default function App() {
                   appliances={appliances}
                   modules={modules}
                   wallA={wallA}
+                  wallB={wallB}
+                  wallC={wallC}
+                  layout={layout}
+                  lArm={lArm}
                   spaceHeight={spaceHeight}
                   zocaloHeight={hasZocalo ? zocaloHeight : 0}
                   faceColor={faceColor}

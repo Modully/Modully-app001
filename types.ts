@@ -38,7 +38,7 @@ export interface KitchenModule extends ModuleTemplate {
   depthOffset?: number; // distancia (mm) del muro a la cara trasera del módulo: módulos partidos en frente y fondo
   // Convertir a módulos: el cubo pasa a ser un módulo con sus puertas o frentes de cajón (reglas del generador de Fusion)
   detailed?: boolean;
-  frontsLayout?: 'open' | 'door1' | 'door2' | 'drawers' | 'upper-door1' | 'upper-door2-v' | 'upper-door2-h' | 'hood' | 'hood-h' | 'oven';
+  frontsLayout?: 'open' | 'door1' | 'door2' | 'drawers' | 'upper-door1' | 'upper-door2-v' | 'upper-door2-h' | 'hood' | 'hood-h' | 'oven' | 'corner-l';
   // Mueble de horno (módulo bajo con el hueco del horno): estándar (600) o con condimentero al lado, a la izquierda o a la derecha del horno
   muebleHorno?: 'std' | 'cond-izq' | 'cond-der' | 'corto-izq' | 'corto-der' | 'corto-cajon' | 'corto-cubiertero'; // corto-izq/der: horno corto con dos cajones y condimentero; corto-cajon: cajón abajo, hueco del horno corto de 460 y frente decorativo arriba
   // Esquinero en L: dos módulos unidos en uno. El módulo conserva su tramo a lo largo del muro A y `cornerArm` es el brazo que sigue
