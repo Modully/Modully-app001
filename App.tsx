@@ -1000,6 +1000,35 @@ export default function App() {
     bumpHistory();
   };
 
+  // ===== Borrador: el diseño en curso y la pantalla en la que estás se guardan en el navegador y se recuperan al refrescar la página =====
+  const CLAVE_BORRADOR = 'modully-borrador-v1';
+  const TABS_RESTAURABLES = ['design', 'catalog', 'quote', 'config', 'listado', 'laminas', 'planos', 'render'];
+  const borradorListo = useRef(false);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(CLAVE_BORRADOR);
+      const b = raw ? JSON.parse(raw) : null;
+      if (b?.snapshot && SECTIONS[b.section as SectionId]) {
+        const h = history.current;
+        if (h.timer) { clearTimeout(h.timer); h.timer = null; }
+        h.past = []; h.future = []; h.committed = null; h.committedKey = ''; // el historial arranca desde el diseño recuperado
+        setSection(b.section as SectionId);
+        applySnapshot(b.snapshot);
+        if (TABS_RESTAURABLES.includes(b.tab)) setActiveTab(b.tab);
+      }
+    } catch { /* sin borrador o ilegible: se arranca limpio */ }
+    borradorListo.current = true;
+  }, []);
+  useEffect(() => {
+    if (!borradorListo.current) return;
+    const guardar = () => {
+      try { localStorage.setItem(CLAVE_BORRADOR, JSON.stringify({ section, tab: activeTab, snapshot: latestSnapshot.current.snapshot })); } catch { /* sin espacio: no se guarda */ }
+    };
+    const t = setTimeout(guardar, 600);
+    window.addEventListener('beforeunload', guardar); // si se refresca antes de los 600 ms, igual se guarda
+    return () => { clearTimeout(t); window.removeEventListener('beforeunload', guardar); };
+  }, [snapshotKey, section, activeTab]);
+
   const hasPendingChange = () => latestSnapshot.current.key !== history.current.committedKey;
 
   const undo = () => {
