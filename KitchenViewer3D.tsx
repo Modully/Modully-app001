@@ -14,6 +14,9 @@ import type { ClosetConfig, ClosetFit, FitBodyCfg } from './types';
 import type { PuertaCfg } from './puertas';
 import { Box, findModuleBox, boxesBounds, applianceCenter, counterTopZ, CORNER_BLIND_OFFSET, WALL_THICKNESS, MAX_MODULE_WIDTH } from './boxes';
 import { COLORS } from './constants';
+import { colorDeCatalogo } from './colores';
+import type { AjustePieza } from './boxes';
+import type { Division, TipoDivision } from './divisiones';
 import { vetaProps } from './veta';
 
 /** Color de la fachada que le toca a un módulo (por su identificador): puente, alacena, torre, aéreo o bajo */
@@ -407,7 +410,8 @@ const CalcInput: React.FC<{ value: number; onCommit: (n: number) => void; classN
 
 
 /** Flechas azules en 3D del cubo seleccionado: arriba estira el alto, a los lados el ancho y adelante el fondo; son objetos de la escena (flecha con punta) que se arrastran con el ratón */
-const FitFaceHandle: React.FC<{ kind: 'up' | 'left' | 'right' | 'front'; position: [number, number, number]; axis: [number, number, number]; sign: 1 | -1; start: () => number; onValue: (v: number) => void; current?: number; min?: number; snaps?: number[]; targets?: { min: [number, number, number]; max: [number, number, number]; vals: number[] }[]; controlsRef?: React.RefObject<any> }> = ({ kind, position, axis, sign, start, onValue, current, min, snaps, targets, controlsRef }) => {
+const FitFaceHandle: React.FC<{ kind: 'up' | 'down' | 'left' | 'right' | 'front' | 'back'; position: [number, number, number]; axis: [number, number, number]; sign: 1 | -1; start: () => number; onValue: (v: number) => void; current?: number; min?: number; snaps?: number[]; targets?: { min: [number, number, number]; max: [number, number, number]; vals: number[] }[]; controlsRef?: React.RefObject<any>; onClick?: () => void; largo?: number }> = ({ kind, position, axis, sign, start, onValue, current, min, snaps, targets, controlsRef, onClick, largo = 1 }) => {
+  const moved = useRef(false); // si se arrastró no cuenta como clic
   const { camera, size, gl } = useThree();
   const [active, setActive] = useState(false);
   // medida resultante: se muestra mientras se arrastra y queda activa 3 segundos (se puede escribir otra)
@@ -441,15 +445,16 @@ const FitFaceHandle: React.FC<{ kind: 'up' | 'left' | 'right' | 'front'; positio
         const bv = best as { dist: number; vals: number[] } | null;
         if (bv) { const raw = t.v0 + sign * d; const cand = bv.vals.filter(x => x > 100).sort((a, b) => Math.abs(a - raw) - Math.abs(b - raw))[0]; if (cand != null) v = cand; }
       }
+      if (v !== t.v0) moved.current = true;
       onValue(v);
     },
     () => { st.current = null; setActive(false); keepOpen(); if (controlsRef?.current) controlsRef.current.enabled = true; document.body.style.cursor = 'auto'; }
   );
   // la flecha apunta hacia afuera de la cara
-  const dir = useMemo(() => new THREE.Vector3(...(kind === 'up' ? [0, 1, 0] : kind === 'left' ? [-1, 0, 0] : kind === 'right' ? [1, 0, 0] : [0, 0, 1])), [kind]);
+  const dir = useMemo(() => new THREE.Vector3(...(kind === 'up' ? [0, 1, 0] : kind === 'down' ? [0, -1, 0] : kind === 'left' ? [-1, 0, 0] : kind === 'right' ? [1, 0, 0] : kind === 'back' ? [0, 0, -1] : [0, 0, 1])), [kind]);
   const quat = useMemo(() => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir), [dir]);
   const color = active ? '#1d4ed8' : hover ? '#3b82f6' : '#2563eb';
-  const shaftL = 0.1, headL = 0.08;
+  const shaftL = 0.1 * largo, headL = 0.08;
   return (
     <group
       position={position}
@@ -457,8 +462,10 @@ const FitFaceHandle: React.FC<{ kind: 'up' | 'left' | 'right' | 'front'; positio
       renderOrder={50}
       onPointerOver={(e) => { e.stopPropagation(); setHover(true); document.body.style.cursor = kind === 'up' ? 'ns-resize' : kind === 'front' ? 'move' : 'ew-resize'; }}
       onPointerOut={() => { setHover(false); if (!st.current) document.body.style.cursor = 'auto'; }}
+      onClick={(e) => { e.stopPropagation(); if (!moved.current) onClick?.(); }}
       onPointerDown={(e) => {
         e.stopPropagation();
+        moved.current = false;
         const ne = e.nativeEvent as MouseEvent;
         ne.preventDefault();
         const { sx, sy } = screenPixelsPerMeter(camera, size, new THREE.Vector3(...position), new THREE.Vector3(...axis));
@@ -501,6 +508,38 @@ const FitFaceHandle: React.FC<{ kind: 'up' | 'left' | 'right' | 'front'; positio
 };
 
 
+
+/** Símbolo central de una pieza: con un clic abre tres campos (X, Y, Z) para editar cuánto se desplaza la pieza de su sitio, en mm */
+const PiezaMoveHandle: React.FC<{ position: [number, number, number]; desp: [number, number, number]; onChange: (d: { dx: number; dy: number; dz: number }) => void }> = ({ position, desp, onChange }) => {
+  const [abierto, setAbierto] = useState(false);
+  const [hover, setHover] = useState(false);
+  const color = hover || abierto ? '#6366f1' : '#4f46e5';
+  const campo = (label: string, k: 0 | 1 | 2) => (
+    <label className="flex items-center gap-1.5">
+      <span className="w-3 text-[10px] font-bold text-slate-500">{label}</span>
+      <input defaultValue={String(desp[k])} key={desp[k]} inputMode="decimal"
+        onBlur={(e) => { const n = Number(e.target.value.replace(',', '.')); if (isFinite(n) && n !== desp[k]) { const d = [...desp] as [number, number, number]; d[k] = Math.round(n * 10) / 10; onChange({ dx: d[0], dy: d[1], dz: d[2] }); } }}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+        className="w-16 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-400" />
+      <span className="text-[9px] text-slate-400">mm</span>
+    </label>
+  );
+  // botón HTML (no una malla): la pieza misma quedaría delante del símbolo y se llevaría el clic
+  return (
+    <DreiHtml position={position} center zIndexRange={[130, 0]} style={{ pointerEvents: 'none' }}>
+      <div data-overlay className="pointer-events-auto relative" onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        <button type="button" title="Desplazar la pieza" onClick={(e) => { e.stopPropagation(); setAbierto(v => !v); }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+          className="w-5 h-5 rounded-full border border-white shadow-md flex items-center justify-center text-white text-[10px] leading-none" style={{ backgroundColor: color }}>✥</button>
+        {abierto && (
+          <div className="absolute left-9 top-1/2 -translate-y-1/2 rounded-xl bg-white border border-slate-200 shadow-xl p-2 space-y-1" onClick={(e) => e.stopPropagation()}>
+            <div className="text-[10px] font-semibold text-slate-700 whitespace-nowrap">Desplazar pieza</div>
+            {campo('X', 0)}{campo('Y', 1)}{campo('Z', 2)}
+          </div>
+        )}
+      </div>
+    </DreiHtml>
+  );
+};
 
 /** Cota verde de un espacio (vertical 'v' u horizontal 'h') que se puede mover: se arrastra la medida y la línea se corre a un lado */
 const MovableCota: React.FC<{ kind: 'v' | 'h'; from: number; to: number; at: number; zf: number; label: number; ext?: [number, number]; onEdit?: (n: number) => void; controlsRef?: React.RefObject<any> }> = ({ kind, from: from0, to: to0, at, zf, label: label0, ext, onEdit: onEdit0, controlsRef }) => {
@@ -926,6 +965,8 @@ interface Module3DProps {
   costado?: 'left' | 'right'; // lado libre (sin vecino) donde va la cota del fondo
   editing?: boolean;
   onSelect?: (id: string, additive?: boolean) => void; // additive: Shift + clic (elegir dos módulos para unirlos en esquina)
+  inerte?: boolean; // módulo aislado: el volumen del módulo no recibe clics (así se llega a sus piezas internas)
+  onIsolate?: (id: string) => void; // triple clic: el módulo se aísla (con sus muros) para revisarlo
   marked?: boolean; // módulo elegido con Shift + clic
   lShape?: { x0: number; x1: number; z0: number; z1: number }; // esquinero en L: el brazo (m, respecto al centro del módulo)
   pocket?: { dx: number; dz: number; w: number; d: number; depth: number }; // mueble de la poceta: hueco de la cubeta en su cara superior (m, respecto al centro del módulo)
@@ -949,7 +990,9 @@ interface Module3DProps {
   source?: KitchenModule; // módulo completo (la copia `module` puede venir con el cuerpo acortado por los vistos)
 }
 
-const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0, 0], onDelete, onSplit, onEditDimension, onDragPosition, onResizeEdge, controlsRef, hideLeftArrow, hideRightArrow, viewMode, selected, marked, lShape, pocket, costado = 'right', editing, onSelect, onOpenEditor, onCloseEditor, contextOpen, onContext, onCloseContext, onChooseFronts, onApplyMeasures, onSetTop, tono, onSetVistos, onSplitHorizontal, onSplitDepth, faces, onExtendFace, hoverRef, resolveReference, showLabel = true, source }) => {
+const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0, 0], onDelete, onSplit, onEditDimension, onDragPosition, onResizeEdge, controlsRef, hideLeftArrow, hideRightArrow, viewMode, selected, marked, lShape, pocket, costado = 'right', editing, onSelect, onOpenEditor, onCloseEditor, contextOpen, onContext, onCloseContext, onChooseFronts, onApplyMeasures, onSetTop, tono, onIsolate, inerte, onSetVistos, onSplitHorizontal, onSplitDepth, faces, onExtendFace, hoverRef, resolveReference, showLabel = true, source }) => {
+  const dragCtx = useDragOffset(); // el formulario del clic derecho se puede arrastrar
+  const dobleClic = useRef<ReturnType<typeof setTimeout> | null>(null); // el formulario del doble clic espera 0,15 s: si llega un tercer clic es el aislamiento
   const isPlan = viewMode === 'plan';
   const [hovered, setHover] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -1145,9 +1188,10 @@ const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0,
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onClick={(e) => { e.stopPropagation(); if (isDragging) endDrag(); if (!isOverlay(e)) onSelect?.(module.uniqueId, !!(e.nativeEvent as MouseEvent).shiftKey); }}
-      onDoubleClick={(e) => { e.stopPropagation(); if (isOverlay(e)) return; onSelect?.(module.uniqueId); onOpenEditor?.(module.uniqueId); }}
+      onClick={(e) => { e.stopPropagation(); if (isDragging) endDrag(); if (isOverlay(e)) return; if ((e.nativeEvent as MouseEvent).detail >= 3 && onIsolate) { if (dobleClic.current) { clearTimeout(dobleClic.current); dobleClic.current = null; } onIsolate(module.uniqueId); return; } onSelect?.(module.uniqueId, !!(e.nativeEvent as MouseEvent).shiftKey); }}
+      onDoubleClick={(e) => { e.stopPropagation(); if (isOverlay(e)) return; if (dobleClic.current) clearTimeout(dobleClic.current); dobleClic.current = setTimeout(() => { dobleClic.current = null; onSelect?.(module.uniqueId); onOpenEditor?.(module.uniqueId); }, 150); }}
       onContextMenu={(e) => { e.stopPropagation(); e.nativeEvent.preventDefault(); if (isOverlay(e) || !onContext) return; onSelect?.(module.uniqueId); onContext(module.uniqueId); }}
+      {...(inerte ? { raycast: () => null } : {})}
       castShadow={!isD}
       receiveShadow={!isD}
     >
@@ -1374,7 +1418,7 @@ const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0,
       {/* Clic derecho: formulario del módulo. Por ahora pregunta si lleva puertas o cajones (solo módulos base) */}
       {contextOpen && onChooseFronts && onCloseContext && (module.type === 'LOWER' || module.type === 'UPPER') && !module.cornerArm && (
         <Html position={[0, module.height / 2000 + 0.01, 0]} center zIndexRange={[210, 0]} occlude={false} style={{ pointerEvents: 'none' }}>
-          <div data-overlay data-module-editor className="pointer-events-auto w-52 p-3 space-y-2 rounded-xl bg-white border border-slate-300 shadow-xl" onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+          <div data-overlay data-module-editor {...dragCtx.handle} className="pointer-events-auto w-52 p-3 space-y-2 rounded-xl bg-white border border-slate-300 shadow-xl" style={{ ...dragCtx.handle.style, ...dragCtx.style }} onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
             <div className="text-[10px] font-black uppercase tracking-wide text-slate-500 truncate">{module.label ? `${module.label} · ` : ''}{Math.round(module.width)} mm</div>
             <div className="text-[12px] font-black text-slate-800">{module.type === 'UPPER' ? '¿Puertas verticales, horizontales o abierto?' : '¿Puertas, cajones o abierto?'}</div>
             <div className="grid grid-cols-3 gap-1.5">
@@ -1700,6 +1744,7 @@ export const CounterEditor: React.FC<{
   onClose: () => void;
   registrar?: (aplicar: () => void) => void; // embebido en otro formulario: ese formulario lo aplica con su botón
 }> = ({ box, wall, settings, sides, onApply, onClose, registrar }) => {
+  const drag = useDragOffset();
   // Largo = a lo largo del muro (lo definen los módulos); fondo = hacia el frente (módulos + voladizo)
   // Isla o península: el voladizo va por delante y por detrás (2 lados); lleva salpicadero y cascada (con medida inferior)
   const isIsland = box.id.startsWith('counter-isla-');
@@ -1735,7 +1780,7 @@ export const CounterEditor: React.FC<{
     </label>
   );
   return (
-    <div data-overlay data-module-editor className={registrar ? 'w-full space-y-1.5' : 'pointer-events-auto w-48 p-2.5 space-y-1.5 rounded-xl bg-white border border-slate-300 shadow-xl'} onMouseDown={(e) => e.stopPropagation()}>
+    <div data-overlay data-module-editor {...(registrar ? {} : drag.handle)} style={registrar ? undefined : { ...drag.handle.style, ...drag.style }} className={registrar ? 'w-full space-y-1.5' : 'pointer-events-auto w-48 p-2.5 space-y-1.5 rounded-xl bg-white border border-slate-300 shadow-xl'} onMouseDown={(e) => e.stopPropagation()}>
       {!registrar && <div className="text-[10px] font-black uppercase tracking-wide text-slate-500 truncate">{box.name}</div>}
       <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
         Largo
@@ -1873,6 +1918,7 @@ const Island3D: React.FC<{
   onAbrir?: (id: string) => void;
 }> = ({ isl, toWorld, viewMode, interactive, controlsRef, onEdit, onDelete, onAbrir }) => {
   const { camera, size } = useThree();
+  const dragForm = useDragOffset();
   const [confirming, setConfirming] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -1945,7 +1991,7 @@ const Island3D: React.FC<{
       <Line points={[[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [x0, y, z0]]} color="#6366f1" lineWidth={2} dashed dashSize={0.06} gapSize={0.04} />
       <Html position={[cx, y, cz]} center zIndexRange={[110, 0]} style={{ pointerEvents: 'none' }}>
         {editing ? (
-          <div data-overlay className="pointer-events-auto p-2 w-44 rounded-xl bg-white border border-slate-300 shadow-xl space-y-1.5" onMouseDown={(e) => e.stopPropagation()}>
+          <div data-overlay {...dragForm.handle} style={{ ...dragForm.handle.style, ...dragForm.style }} className="pointer-events-auto p-2 w-44 rounded-xl bg-white border border-slate-300 shadow-xl space-y-1.5" onMouseDown={(e) => e.stopPropagation()}>
             <div className="text-[10px] font-black uppercase tracking-wide text-slate-500">{label}: medida general</div>
             {(['length', 'width'] as const).map(k => (
               <label key={k} className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
@@ -2129,21 +2175,48 @@ const DraftNum: React.FC<{ value: number; onCommit: (n: number) => void; min?: n
  *  - cajón: se desliza hacia el frente junto con las piezas de su caja.
  */
 export type TipoApertura = 'cajon' | 'puerta-lado' | 'puerta-arriba';
-export interface InfoApertura { tipo: TipoApertura; grupo: string; pivot?: [number, number, number]; eje?: [number, number, number]; angulo?: number; desliz?: [number, number, number] }
+export interface GeoPuerta { p: [number, number]; libre: [number, number]; nrm: [number, number]; largo: number; grueso: number; y0: number; y1: number }
+export interface InfoApertura { tipo: TipoApertura; grupo: string; pivot?: [number, number, number]; eje?: [number, number, number]; angulo?: number; desliz?: [number, number, number]; geo?: GeoPuerta; requiere?: string }
+
+/**
+ * Cada cajón es un sub ensamble: su frente y las piezas de su caja comparten un solo avance (0 cerrado, 1 abierto) que se calcula una vez por cuadro
+ * de animación, así todas las piezas del cajón se mueven exactamente igual y nunca se separan.
+ */
+const avanceCajones = new Map<string, { v: number; t: number }>();
+const avanceDe = (grupo: string, meta: number, dt: number, t: number) => {
+  let r = avanceCajones.get(grupo);
+  if (!r) { r = { v: 0, t: -1 }; avanceCajones.set(grupo, r); }
+  if (r.t !== t) {
+    r.t = t;
+    if (r.v !== meta) {
+      r.v += (meta - r.v) * Math.min(1, dt * 7);
+      if (Math.abs(meta - r.v) < 0.002) r.v = meta;
+    }
+  }
+  return r.v;
+};
 
 const Aperturable: React.FC<{ abierto: boolean; info: InfoApertura; children: React.ReactNode }> = ({ abierto, info, children }) => {
   const g = useRef<THREE.Group>(null);
-  const p = useRef(0);
+  const cur = useRef(0); // puertas: ángulo actual (rad)
   const q = useMemo(() => new THREE.Quaternion(), []);
   const eje = useMemo(() => new THREE.Vector3(...(info.eje ?? [0, 1, 0])), [info.eje?.[0], info.eje?.[1], info.eje?.[2]]);
-  useFrame((_, dt) => {
-    const meta = abierto ? 1 : 0;
-    if (p.current === meta) return;
-    p.current += (meta - p.current) * Math.min(1, dt * 7);
-    if (Math.abs(meta - p.current) < 0.002) p.current = meta;
+  useFrame((state, dt) => {
     if (!g.current) return;
-    if (info.tipo === 'cajon') { const d = info.desliz ?? [0, 0, 0]; g.current.position.set(d[0] * p.current, d[1] * p.current, d[2] * p.current); }
-    else { q.setFromAxisAngle(eje, (info.angulo ?? 0) * p.current); g.current.quaternion.copy(q); }
+    if (info.tipo === 'cajon') {
+      // sub ensamble del cajón: frente y caja usan el mismo avance
+      const v = avanceDe(info.grupo, abierto ? 1 : 0, dt, state.clock.elapsedTime);
+      const d = info.desliz ?? [0, 0, 0];
+      g.current.position.set(d[0] * v, d[1] * v, d[2] * v);
+      return;
+    }
+    // la meta cambia también cuando el resolvedor de contactos recorta el ángulo de una puerta que ya estaba abierta
+    const meta = abierto ? info.angulo ?? 0 : 0;
+    if (cur.current === meta) return;
+    cur.current += (meta - cur.current) * Math.min(1, dt * 7);
+    if (Math.abs(meta - cur.current) < 0.002) cur.current = meta;
+    q.setFromAxisAngle(eje, cur.current);
+    g.current.quaternion.copy(q);
   });
   if (info.tipo === 'cajon') return <group ref={g}>{children}</group>;
   const P = info.pivot ?? [0, 0, 0];
@@ -2163,55 +2236,247 @@ const marcoDePared = (wall: string, isla: boolean): { nrm: THREE.Vector3; right:
   : wall === 'C' ? { nrm: new THREE.Vector3(-1, 0, 0), right: new THREE.Vector3(0, 0, 1) }
   : { nrm: new THREE.Vector3(0, 0, 1), right: new THREE.Vector3(1, 0, 0) };
 
-/** Qué tipo de apertura tiene cada frente de los módulos convertidos y cómo se mueve (bisagra, eje, ángulo o recorrido del cajón) */
-export function aperturasDeFrentes(boxes: Box[], centro: (b: Box) => [number, number, number]): { info: Map<string, InfoApertura>; cajonDe: Map<string, string> } {
+/** Ángulo de apertura de las bisagras de parche (35 mm, ficha push to open): 110°. Se reduce solo si algo estorba */
+const ANGULO_BISAGRA = (110 * Math.PI) / 180;
+const PASO = (3 * Math.PI) / 180;
+
+/**
+ * Qué tipo de apertura tiene cada frente de los módulos convertidos y cómo se mueve (bisagra, eje, ángulo o recorrido del cajón).
+ * Sin choques: cada puerta o cajón se abre hasta donde puede sin atravesar nada (otros módulos, electrodomésticos, muros, los frentes vecinos,
+ * el techo); se prueba cada 3° del giro (o cada 2 cm del recorrido), así que tampoco atraviesa algo a mitad de camino.
+ * Bisagra de parche: el eje queda en el canto de la puerta, sobre su cara de adelante, y abre hasta 110°.
+ */
+export function aperturasDeFrentes(boxes: Box[], centro: (b: Box) => [number, number, number], techo: number): { info: Map<string, InfoApertura>; cajonDe: Map<string, string> } {
   const info = new Map<string, InfoApertura>();
   const cajonDe = new Map<string, string>();
   const frentes = boxes.filter(b => b.kind === 'front' && b.moduleId && (b.wall === 'A' || b.wall === 'B' || b.wall === 'C'));
   const porModulo = new Map<string, Box[]>();
   frentes.forEach(f => porModulo.set(f.moduleId!, [...(porModulo.get(f.moduleId!) ?? []), f]));
   const limpio = (n: string) => n.replace(/\s+[A-Z]{1,2}$/, '');
+
+  // cajas macizas del mundo (metros) contra las que no se puede chocar
+  type Caja = { id: string; mod?: string; x0: number; x1: number; y0: number; y1: number; z0: number; z1: number };
+  const aCaja = (o: Box): Caja => {
+    const [cx, , cz] = centro(o);
+    return { id: o.id, mod: o.moduleId, x0: cx - o.sx / 2000, x1: cx + o.sx / 2000, y0: o.z / 1000, y1: (o.z + o.sz) / 1000, z0: cz - o.sy / 2000, z1: cz + o.sy / 2000 };
+  };
+  const cuerpos = boxes.filter(o => o.kind === 'lower' || o.kind === 'upper' || o.kind === 'tall' || o.kind === 'appliance' || o.kind === 'wall' || o.kind === 'filler').map(aCaja);
+  const todosFrentes = frentes.map(aCaja);
+  const dentro = (pt: THREE.Vector3, c: Caja) => { const e = 0.001; return pt.x > c.x0 + e && pt.x < c.x1 - e && pt.y > c.y0 + e && pt.y < c.y1 - e && pt.z > c.z0 + e && pt.z < c.z1 - e; };
+  const choca = (pts: THREE.Vector3[], modId: string, propios: Set<string>) => {
+    for (const pt of pts) {
+      if (pt.y > techo - 0.005) return true;
+      for (const c of cuerpos) { if (c.id === modId || (c.id.includes(modId) && modId) || c.mod === modId) continue; if (dentro(pt, c)) return true; }
+      for (const c of todosFrentes) { if (c.mod === modId || propios.has(c.id)) continue; if (dentro(pt, c)) return true; }
+    }
+    return false;
+  };
+
   porModulo.forEach((lista, modId) => {
     const mod = boxes.find(b => b.id === modId);
     if (!mod) return;
     const { nrm, right } = marcoDePared(mod.wall, !!mod.islandId);
     const cm = new THREE.Vector3(...centro(mod));
+    const grosor = (f: Box) => ((f.wall === 'A' || mod.islandId) ? f.sy : f.sx) / 1000;
     const apiladas = lista.filter(f => /^Puerta (superior|inferior)/.test(f.name));
-    // puertas una sobre otra: giran juntas sobre el borde de arriba del conjunto
+    const eje3 = (v: THREE.Vector3) => [v.x, v.y, v.z] as [number, number, number];
+    // límite del giro: el mayor ángulo (hasta 110°) en que ningún punto de la hoja atraviesa algo, probando cada 3°
+    const limite = (puntosEn: (ang: number) => THREE.Vector3[], signo: number, tope = ANGULO_BISAGRA) => {
+      let ok = 0;
+      for (let a = PASO; a <= tope + 1e-6; a += PASO) {
+        if (choca(puntosEn(a * signo), modId, new Set())) break;
+        ok = a;
+      }
+      return ok;
+    };
+
+    // puertas una sobre otra: giran juntas sobre el borde de arriba del conjunto (bisagra arriba) y se abren hacia arriba
     if (apiladas.length > 1) {
       const zTop = Math.max(...apiladas.map(f => f.z + f.sz)) / 1000, zBot = Math.min(...apiladas.map(f => f.z)) / 1000;
-      const c = new THREE.Vector3(...centro(apiladas[0]));
-      const f = new THREE.Vector3(0, -(zTop - zBot), 0);
-      const d = new THREE.Vector3().crossVectors(right, f);
-      const angulo = (d.dot(nrm) > 0 ? 1 : -1) * 1.9;
-      apiladas.forEach(a => info.set(a.id, { tipo: 'puerta-arriba', grupo: `${modId}-apiladas`, pivot: [c.x, zTop, c.z], eje: [right.x, right.y, right.z], angulo }));
+      const t = grosor(apiladas[0]);
+      const c0 = new THREE.Vector3(...centro(apiladas[0]));
+      const anchoMed = ((apiladas[0].wall === 'A' || mod.islandId) ? apiladas[0].sx : apiladas[0].sy) / 2000;
+      const pivot = new THREE.Vector3(c0.x, zTop, c0.z).addScaledVector(nrm, t / 2);   // en la cara de adelante de las puertas
+      const libre = new THREE.Vector3(0, -(zTop - zBot), 0);
+      const d = new THREE.Vector3().crossVectors(right, libre);
+      const signo = d.dot(nrm) > 0 ? 1 : -1;
+      const q = new THREE.Quaternion();
+      const puntos = (ang: number) => {
+        q.setFromAxisAngle(right, ang);
+        const out: THREE.Vector3[] = [];
+        for (let u = 0; u <= 1; u += 0.1) for (const w of [-anchoMed + 0.002, 0, anchoMed - 0.002]) for (const g of [0, -t]) {
+          out.push(new THREE.Vector3().addScaledVector(libre, u).addScaledVector(nrm, g).addScaledVector(right, w).applyQuaternion(q).add(pivot));
+        }
+        return out;
+      };
+      const ang = limite(puntos, signo);
+      apiladas.forEach(a => info.set(a.id, { tipo: 'puerta-arriba', grupo: `${modId}-apiladas`, pivot: eje3(pivot), eje: eje3(right), angulo: signo * ang }));
     }
+
+    // cubiertero oculto: tercer cajón del cajonero, con su frente interior y su caja; solo se puede sacar con el cajón de arriba abierto
+    const interior = boxes.find(p => p.kind === 'panel' && p.moduleId === modId && /^Frente interior cubiertero/.test(p.name));
+    const cubiertero = () => {
+      if (!interior) return;
+      const sup = lista.find(f => /^Frente superior/.test(limpio(f.name)));
+      const c = new THREE.Vector3(...centro(interior));
+      const hw = ((interior.wall === 'A' || mod.islandId) ? interior.sx : interior.sy) / 2000 - 0.01, hh = interior.sz / 2000 - 0.003, t = grosor(interior);
+      let rec = 0;
+      for (let d = 0.02; d <= 0.45 + 1e-6; d += 0.02) {
+        const pts: THREE.Vector3[] = [];
+        for (const w of [-hw, 0, hw]) for (const v of [-hh, 0, hh]) for (const g of [-t / 2, t / 2, -0.4 + t / 2]) pts.push(c.clone().addScaledVector(right, w).add(new THREE.Vector3(0, v, 0)).addScaledVector(nrm, g + d));
+        if (choca(pts, modId, new Set([interior.id]))) break;
+        rec = d;
+      }
+      const supDesliz = sup ? info.get(sup.id)?.desliz : undefined;
+      if (supDesliz) rec = Math.max(0.1, Math.min(rec, Math.hypot(supDesliz[0], supDesliz[2]) - 0.02));   // sale 2 cm menos que el cajón de arriba, que queda delante
+      info.set(interior.id, { tipo: 'cajon', grupo: interior.id, desliz: [nrm.x * rec, 0, nrm.z * rec], requiere: sup?.id });
+      cajonDe.set(interior.id, interior.id);
+      boxes.filter(p => p.kind === 'panel' && p.moduleId === modId && /^Cajón Cubiertero/.test(p.name)).forEach(p => cajonDe.set(p.id, interior.id));
+    };
     lista.forEach(f => {
       if (info.has(f.id)) return;
       const n = limpio(f.name);
+      // cajón: sale hacia adelante junto con su caja, hasta donde no choca con nada
       if (/^Frente (inferior|superior|cajón|caj|cubiertero)/.test(n)) {
-        const rec = Math.min(0.45, Math.max(0.2, (mod.sy > mod.sx ? mod.sx : mod.sy) / 1000 * 0.8));
+        const c = new THREE.Vector3(...centro(f));
+        const hw = ((f.wall === 'A' || mod.islandId) ? f.sx : f.sy) / 2000, hh = f.sz / 2000, t = grosor(f);
+        let rec = 0;
+        for (let d = 0.02; d <= 0.45 + 1e-6; d += 0.02) {
+          const pts: THREE.Vector3[] = [];
+          for (const w of [-hw + 0.002, 0, hw - 0.002]) for (const v of [-hh + 0.002, 0, hh - 0.002]) for (const g of [-t / 2, t / 2, -0.4 + t / 2]) {
+            pts.push(c.clone().addScaledVector(right, w).add(new THREE.Vector3(0, v, 0)).addScaledVector(nrm, g + d));
+          }
+          if (choca(pts, modId, new Set([f.id]))) break;
+          rec = d;
+        }
         info.set(f.id, { tipo: 'cajon', grupo: f.id, desliz: [nrm.x * rec, 0, nrm.z * rec] });
         // las piezas de la caja del cajón (laterales, testeros, fondo) salen con su frente
-        boxes.filter(p => p.kind === 'panel' && p.moduleId === modId && /^Cajón/.test(p.name)).forEach(p => {
+        boxes.filter(p => p.kind === 'panel' && p.moduleId === modId && /^Cajón(?! Cubiertero)/.test(p.name)).forEach(p => {
           const mid = p.z + p.sz / 2;
           if (mid >= f.z - 25 && mid <= f.z + f.sz + 25 && !cajonDe.has(p.id)) cajonDe.set(p.id, f.id);
         });
         return;
       }
+      // puerta de lado: gira sobre su bisagra (el canto exterior), de parche: eje en la cara de adelante, hasta 110°
       if (/^(Puerta (izquierda|derecha)|Puerta cond|Puerta$|Frente cond)/.test(n) && !/^Puerta falsa/.test(n)) {
         const c = new THREE.Vector3(...centro(f));
-        const hw = ((f.wall === 'A' || mod.islandId) ? f.sx : f.sy) / 2000;
+        const hw = ((f.wall === 'A' || mod.islandId) ? f.sx : f.sy) / 2000, hh = f.sz / 2000, t = grosor(f);
         const s = new THREE.Vector3().subVectors(c, cm).dot(right);
         const lado = s > 0.001 ? 1 : -1; // en una sola puerta (centrada) la bisagra queda a la izquierda
-        const bisagra = c.clone().addScaledVector(right, lado * hw);
+        const bisagra = c.clone().addScaledVector(right, lado * hw).addScaledVector(nrm, t / 2);
         const libre = right.clone().multiplyScalar(-lado * 2 * hw);
-        const d = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), libre);
-        info.set(f.id, { tipo: 'puerta-lado', grupo: f.id, pivot: [bisagra.x, bisagra.y, bisagra.z], eje: [0, 1, 0], angulo: (d.dot(nrm) > 0 ? 1 : -1) * 1.75 });
+        const arriba = new THREE.Vector3(0, 1, 0);
+        const d = new THREE.Vector3().crossVectors(arriba, libre);
+        const signo = d.dot(nrm) > 0 ? 1 : -1;
+        const q = new THREE.Quaternion();
+        const puntos = (ang: number) => {
+          q.setFromAxisAngle(arriba, ang);
+          const out: THREE.Vector3[] = [];
+          for (let u = 0; u <= 1; u += 0.1) for (const v of [-hh + 0.003, 0, hh - 0.003]) for (const g of [0, -t]) {
+            out.push(new THREE.Vector3().addScaledVector(libre, u).addScaledVector(nrm, g).add(new THREE.Vector3(0, v, 0)).applyQuaternion(q).add(bisagra));
+          }
+          return out;
+        };
+        // con otro frente pegado a la bisagra (puerta o cajón del módulo de al lado) la puerta abre a 90°: más allá se cruzaría con él
+        const h = bisagra.dot(right);
+        const vecino = todosFrentes.some(o => {
+          if (o.mod === modId || o.id === f.id) return false;
+          if (o.y1 < c.y - hh + 0.01 || o.y0 > c.y + hh - 0.01) return false;
+          const cs = [new THREE.Vector3(o.x0, 0, o.z0), new THREE.Vector3(o.x1, 0, o.z1)].map(v => v.dot(right));
+          const a0 = Math.min(...cs), a1 = Math.max(...cs);
+          return Math.abs(a0 - h) < 0.03 || Math.abs(a1 - h) < 0.03;
+        });
+        const ang = limite(puntos, signo, vecino ? Math.PI / 2 : ANGULO_BISAGRA);
+        info.set(f.id, { tipo: 'puerta-lado', grupo: f.id, pivot: eje3(bisagra), eje: [0, 1, 0], angulo: signo * ang,
+          geo: { p: [bisagra.x, bisagra.z], libre: [libre.x / (2 * hw), libre.z / (2 * hw)], nrm: [nrm.x, nrm.z], largo: 2 * hw, grueso: t, y0: c.y - hh, y1: c.y + hh } });
       }
     });
+    cubiertero();
+  });
+  // Closet constructor y Closet fit (también walking, baño y centro de entretenimiento): el frente del cajón y las piezas de su caja son paneles sueltos.
+  // Se agrupan por número de cajón (closet) o por cuerpo y número (fit) y salen juntos
+  type Pieza = { frente?: Box; partes: Box[] };
+  const grupos = new Map<string, Pieza>();
+  const dePieza = (k: string) => { let g = grupos.get(k); if (!g) { g = { partes: [] }; grupos.set(k, g); } return g; };
+  boxes.filter(b => b.kind === 'panel' && !b.moduleId).forEach(b => {
+    let m = /^Frente cajón (\d+)$/.exec(b.name);
+    if (m) { dePieza(`closet-${m[1]}`).frente = b; return; }
+    m = /^Cajón (\d+) (lateral|testero|fondo)/.exec(b.name);
+    if (m) { dePieza(`closet-${m[1]}`).partes.push(b); return; }
+    if (b.name === 'Frente cajón fit') { const mm = /^(.*)-fr(\d+)$/.exec(b.id); if (mm) dePieza(`fit-${mm[1]}|${mm[2]}`).frente = b; return; }
+    if (/^(Lateral|Testero|Fondo) cajón fit$/.test(b.name)) { const mm = /^(.*)-(?:lc|tc|fc)(\d+)(?:a|b)?$/.exec(b.id); if (mm) dePieza(`fit-${mm[1]}|${mm[2]}`).partes.push(b); }
+  });
+  grupos.forEach((g, clave) => {
+    const f = g.frente;
+    if (!f || info.has(f.id)) return;
+    const { nrm, right } = marcoDePared(f.wall, !!f.islandId);
+    const c = new THREE.Vector3(...centro(f));
+    const hw = ((f.wall === 'A' || f.islandId) ? f.sx : f.sy) / 2000 - 0.01, hh = f.sz / 2000 - 0.003;
+    const t = ((f.wall === 'A' || f.islandId) ? f.sy : f.sx) / 1000;
+    let rec = 0;
+    for (let d = 0.02; d <= 0.4 + 1e-6; d += 0.02) {
+      const pts: THREE.Vector3[] = [];
+      for (const w of [-hw, 0, hw]) for (const v of [-hh, 0, hh]) for (const gg of [-t / 2, t / 2, -0.35 + t / 2]) {
+        pts.push(c.clone().addScaledVector(right, w).add(new THREE.Vector3(0, v, 0)).addScaledVector(nrm, gg + d));
+      }
+      if (choca(pts, '', new Set([f.id, ...g.partes.map(q => q.id)]))) break;
+      rec = d;
+    }
+    info.set(f.id, { tipo: 'cajon', grupo: f.id, desliz: [nrm.x * rec, 0, nrm.z * rec] });
+    cajonDe.set(f.id, f.id);
+    g.partes.forEach(q => cajonDe.set(q.id, f.id));
+    void clave;
   });
   return { info, cajonDe };
+}
+
+/**
+ * Resolvedor de contactos (como el Contact Solver de Inventor): con las puertas que están abiertas ahora, revisa en planta si dos hojas se cruzan
+ * (o se acercan a menos de 2 mm) en su posición final o a mitad del giro, y las va cerrando de 3° en 3° (las dos a la vez) hasta que ninguna toque a otra.
+ * Devuelve el ángulo con que debe quedar cada puerta abierta (con su signo).
+ */
+export function resolverContactos(info: Map<string, InfoApertura>, abierto: (grupo: string) => boolean): Map<string, number> {
+  type P = { id: string; g: GeoPuerta; a: number; signo: number };
+  const lista: P[] = [];
+  info.forEach((v, id) => { if (v.tipo === 'puerta-lado' && v.geo && abierto(v.grupo)) lista.push({ id, g: v.geo, a: Math.abs(v.angulo ?? 0), signo: (v.angulo ?? 0) < 0 ? -1 : 1 }); });
+  // rectángulo de la hoja en planta (x, z) con el giro `a` (con signo) escalado por `pr` (0..1: parte del recorrido)
+  const rect = (d: P, pr: number) => {
+    const a = d.signo * d.a * pr, c = Math.cos(a), sn = Math.sin(a);
+    const rot = (x: number, z: number): [number, number] => [x * c + z * sn, -x * sn + z * c];
+    const u = rot(d.g.libre[0], d.g.libre[1]), w = rot(d.g.nrm[0], d.g.nrm[1]);
+    const o = d.g.p, L = d.g.largo, T = d.g.grueso;
+    // de adelante hacia atrás: el eje está en la cara de adelante
+    return [[0, 0], [L, 0], [L, -T], [0, -T]].map(([s, gg]) => [o[0] + u[0] * s + w[0] * gg, o[1] + u[1] * s + w[1] * gg] as [number, number]);
+  };
+  const separadas = (A: [number, number][], B: [number, number][], hueco: number) => {
+    for (const poly of [A, B]) {
+      for (let i = 0; i < poly.length; i++) {
+        const j = (i + 1) % poly.length;
+        const ex = poly[j][0] - poly[i][0], ez = poly[j][1] - poly[i][1];
+        const n: [number, number] = [-ez, ex], len = Math.hypot(n[0], n[1]) || 1;
+        const proy = (Q: [number, number][]) => { const v = Q.map(q => (q[0] * n[0] + q[1] * n[1]) / len); return [Math.min(...v), Math.max(...v)]; };
+        const [a0, a1] = proy(A), [b0, b1] = proy(B);
+        if (a1 + hueco < b0 || b1 + hueco < a0) return true;
+      }
+    }
+    return false;
+  };
+  const choque = (d1: P, d2: P) => {
+    if (d1.g.y1 < d2.g.y0 || d2.g.y1 < d1.g.y0) return false; // a otra altura no se tocan
+    for (const pr of [0.34, 0.67, 1]) if (!separadas(rect(d1, pr), rect(d2, pr), 0.0003)) return true; // las puertas vecinas cerradas dejan 1-2 mm: eso no es contacto
+    return false;
+  };
+  for (let it = 0; it < 80; it++) {
+    let hubo = false;
+    for (let i = 0; i < lista.length; i++) for (let j = i + 1; j < lista.length; j++) {
+      if (lista[i].a <= 0 && lista[j].a <= 0) continue;
+      if (choque(lista[i], lista[j])) { lista[i].a = Math.max(0, lista[i].a - PASO); lista[j].a = Math.max(0, lista[j].a - PASO); hubo = true; }
+    }
+    if (!hubo) break;
+  }
+  const out = new Map<string, number>();
+  lista.forEach(d => out.set(d.id, d.signo * d.a));
+  return out;
 }
 
 /** Líneas de abertura de una puerta (norma de dibujo de arquitectura): dos líneas segmentadas y suaves con el vértice en el borde libre; `face` = en qué cara de la pieza se dibujan */
@@ -2896,6 +3161,7 @@ const ModuleEditor: React.FC<{
   onClose: () => void;
   onChooseFronts?: (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open') => void;
 }> = ({ module, onApply, onClose, onChooseFronts }) => {
+  const drag = useDragOffset();
   const [visto, setVisto] = useState({ left: !!module.vistoLeft, right: !!module.vistoRight, thickness: module.vistoThickness ?? 15 });
   const [dilat, setDilat] = useState({ left: !!module.dilatLeft, right: !!module.dilatRight, thickness: String(module.dilatThickness ?? 15), depth: String(module.dilatDepth ?? 70), height: String(module.dilatHeight ?? module.height) });
   const [vals, setVals] = useState({ width: String(Math.round(module.width)), depth: String(Math.round(module.depth)), height: String(Math.round(module.height)) });
@@ -2934,7 +3200,7 @@ const ModuleEditor: React.FC<{
     </label>
   );
   return (
-    <div data-overlay data-module-editor className="pointer-events-auto w-44 p-2.5 space-y-1.5 rounded-xl bg-white border border-slate-300 shadow-xl" onMouseDown={(e) => e.stopPropagation()}>
+    <div data-overlay data-module-editor {...drag.handle} style={{ ...drag.handle.style, ...drag.style }} className="pointer-events-auto w-44 p-2.5 space-y-1.5 rounded-xl bg-white border border-slate-300 shadow-xl" onMouseDown={(e) => e.stopPropagation()}>
       <div className="text-[10px] font-black uppercase tracking-wide text-slate-500 truncate">{module.name}</div>
       {field('width', 'Largo', true)}
       {field('depth', 'Ancho (fondo)')}
@@ -3246,34 +3512,65 @@ interface KitchenViewer3DProps {
   visibility?: { upper: boolean; lower: boolean; counter: boolean; appliances: boolean; puntos?: boolean; isla?: boolean; muros?: boolean; doors?: boolean; shelves?: boolean; cajonero?: boolean; costado?: boolean; dims?: boolean; wallA?: boolean; wallB?: boolean; wallC?: boolean; hoja?: boolean; marco?: boolean; tapaluz?: boolean };
   collisions?: Box[]; // cajas que chocan: se marcan en rojo
   measureMode?: boolean; // cinta métrica activa: la escena solo se mira y se mide
-  modoAbrir?: boolean; // puertas y cajones abiertos; con el modo activo, un clic en un frente lo abre o lo cierra solo
+  onAjustarPieza?: (id: string, patch: AjustePieza | null) => void; // edita una pieza del módulo aislado (medidas, color, canto, nombre); null la restablece
+  infoPieza?: (id: string) => PiezaInfo | null; // valores de la lista de corte de la pieza sin ajustes
+  divisiones?: Record<string, Division[]>; // divisiones interiores agregadas a cada módulo
+  onDivision?: (id: string, d: Division) => void; // agrega o cambia las divisiones de un módulo (cant 0 las quita)
+  laminaPiezas?: { largo: number; ancho: number }; // formato de la lámina del proveedor (2400 × 1800): tope del largo y el ancho de una pieza
+  onGuardarModulo?: (id: string) => boolean; // guarda el módulo aislado en la biblioteca (Mis módulos)
+  aperturaModo?: 'off' | 'abierto' | 'cerrado'; // apagado; todo abierto; o todo cerrado. Con el modo activo, un clic en un frente lo abre o lo cierra solo
   onResizeJunction?: (leftId: string, rightId: string, deltaX: number, initialLeftWidth: number, initialRightWidth: number, initialLeftPositionX: number, initialRightPositionX: number) => void;
 }
 
 export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
   wallThickMm, puertaApi, colores, verCorte,
   layout, lArm, wallA, wallB, wallC, spaceHeight, floorWidth, floorLength, modules: modulesIn, boxes: boxesIn, appliances, puntos = [], onAbrirIsla, hasIsland, island, islands = [], onEditIsland, onEditWall, closetForm, fitApi, onDeleteIsland, viewMode, hasZocalo, zocaloHeight = 100,
-  hasLeftClosure, hasRightClosure, counterExtras, onMergeModules, onDeleteModule, onSplitModule, onEditModuleDimension, onEditModuleMeasure, onSetModuleTopEdge, onSetModuleVistos, onSetModuleFronts, onSplitHorizontal, onSplitDepth, onExtendFace, onJoinCorner, onSplitCorner, onEditCornerArm, counterSettings, onEditCounter, onDragModule, onResizeEdge, onMoveAppliance, visibility, collisions = [], measureMode = false, modoAbrir = false, onResizeJunction
+  hasLeftClosure, hasRightClosure, counterExtras, onMergeModules, onDeleteModule, onSplitModule, onEditModuleDimension, onEditModuleMeasure, onSetModuleTopEdge, onSetModuleVistos, onSetModuleFronts, onSplitHorizontal, onSplitDepth, onExtendFace, onJoinCorner, onSplitCorner, onEditCornerArm, counterSettings, onEditCounter, onDragModule, onResizeEdge, onMoveAppliance, visibility, collisions = [], measureMode = false, aperturaModo = 'off', onGuardarModulo, onAjustarPieza, infoPieza, divisiones, onDivision, laminaPiezas = { largo: 2400, ancho: 1800 }, onResizeJunction
 }) => {
   const controlsRef = useRef<any>(null);
   // botones Isla y Muros de la barra de vistas: ocultan las islas (con su mesón, campana y piezas) y los muros
   const verIsla = visibility?.isla !== false, verMuros = visibility?.muros !== false;
-  const boxes = useMemo(() => boxesIn.filter(b => (verIsla || !b.islandId) && (verMuros || (b.kind !== 'wall' && !b.id.startsWith('closure-')))), [boxesIn, verIsla, verMuros]);
-  let modules = useMemo(() => (verIsla ? modulesIn : modulesIn.filter(m => m.wall !== 'Island')), [modulesIn, verIsla]);
+  // Triple clic en un módulo: se aísla (con los muros) y se oculta todo lo demás para revisarlo; Esc o el botón de la barra lo devuelven al ensamble
+  const [moduloAislado, setModuloAislado] = useState<string | null>(null);
+  const [avisoGuardado, setAvisoGuardado] = useState<string | null>(null);
+  const [piezasOcultas, setPiezasOcultas] = useState<string[]>([]); // piezas ocultadas con clic sostenido (0,75 s) en el módulo aislado
+  useEffect(() => { setPiezasOcultas([]); }, [moduloAislado]);
+  const boxes = useMemo(() => boxesIn.filter(b => (verIsla || !b.islandId) && (verMuros || (b.kind !== 'wall' && !b.id.startsWith('closure-'))) && (!moduloAislado || b.kind === 'wall' || b.id === moduloAislado || b.moduleId === moduloAislado || b.id.includes(moduloAislado)) && !(moduloAislado && piezasOcultas.includes(b.id))), [boxesIn, verIsla, verMuros, moduloAislado, piezasOcultas]);
+  let modules = useMemo(() => (verIsla ? modulesIn : modulesIn.filter(m => m.wall !== 'Island')).filter(m => !moduloAislado || m.uniqueId === moduloAislado), [modulesIn, verIsla, moduloAislado]);
+  useEffect(() => {
+    if (!moduloAislado) return;
+    if (!modulesIn.some(m => m.uniqueId === moduloAislado)) { setModuloAislado(null); return; } // el módulo ya no existe
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setModuloAislado(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [moduloAislado, modulesIn]);
   // Módulo seleccionado (clic) y módulo cuyo editor de medidas está abierto (doble clic)
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // puertas y cajones: con el modo abrir todo se abre; cada frente se puede abrir o cerrar solo con un clic
   const [abiertosSolos, setAbiertosSolos] = useState<Record<string, boolean>>({});
-  useEffect(() => { setAbiertosSolos({}); }, [modoAbrir]);
+  const modoAbrir = aperturaModo !== 'off';            // activo: un clic en un frente lo abre o lo cierra
+  const abiertoDefecto = aperturaModo === 'abierto';   // estado de los frentes que no se han tocado
+  useEffect(() => { setAbiertosSolos({}); }, [aperturaModo]);
   // Dos módulos elegidos con Shift + clic para unirlos en un esquinero en L
   const [pair, setPair] = useState<string[]>([]);
+  const ultimoToque = useRef<{ id: string; t: number } | null>(null); // último módulo tocado: el triple clic cae sobre el formulario que abre el doble clic, así que se detecta en la ventana
   const selectModule = (id: string, additive?: boolean) => {
+    ultimoToque.current = { id, t: Date.now() };
     setSelectedCounter(null); setEditingCounter(null);
     if (additive && selectedId && selectedId !== id) { setPair([selectedId, id]); setSelectedId(null); setEditingId(null); return; }
     setPair([]); setSelectedId(id);
     setContextId(prev => (prev === id ? prev : null));
   };
   const [editingId, setEditingId] = useState<string | null>(null);
+  useEffect(() => {
+    const triple = (e: MouseEvent) => {
+      if (e.detail < 3 || measureMode || !ultimoToque.current || Date.now() - ultimoToque.current.t > 1200) return;
+      const id = ultimoToque.current.id; ultimoToque.current = null;
+      setModuloAislado(id); setEditingId(null); setContextId(null);
+    };
+    window.addEventListener('click', triple, true);
+    return () => window.removeEventListener('click', triple, true);
+  }, [measureMode]);
   const [fitSel, setFitSel] = useState<string | null>(null); // cuerpo del Closet fit seleccionado
   const [fitLabelOff, setFitLabelOff] = useState<Record<string, { x: number; y: number }>>({}); // notas de medidas movidas a mano
   const [fitLocks, setFitLocks] = useState<Record<string, { w?: boolean; h?: boolean }>>({}); // candados: medidas que no deben cambiar al editar otras
@@ -3470,7 +3767,38 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
     else { setSelectedId(null); setEditingId(null); setSelectedCounter(null); setEditingCounter(null); setCajoneroSel(0); setClosetSection(null); }
   }, [measureMode]);
   // Qué se dibuja. Lo que se oculta se lleva sus herramientas: etiquetas de medida, botones X y +, flechas dobles y cotas.
-  const vis = visibility ?? { upper: true, lower: true, counter: true, appliances: true };
+  const visBase = visibility ?? { upper: true, lower: true, counter: true, appliances: true };
+  const vis = moduloAislado ? { ...visBase, counter: false, appliances: false, puntos: false, isla: false } : visBase;
+  // Módulo aislado: cada pieza se puede elegir (un clic: flechas para cambiar su medida) y con doble clic abre su cuadro de información editable
+  const [piezaSel, setPiezaSel] = useState<string | null>(null);
+  const [piezaCard, setPiezaCard] = useState<string | null>(null);
+  const [divAbierto, setDivAbierto] = useState(true); // formulario de divisiones del módulo aislado
+  useEffect(() => { setDivAbierto(true); }, [moduloAislado]);
+  const [piezaMedidas, setPiezaMedidas] = useState(false); // formulario de calibre, largo y ancho (clic en una flecha de la pieza)
+  useEffect(() => { setPiezaMedidas(false); }, [piezaSel]);
+  useEffect(() => { setPiezaSel(null); setPiezaCard(null); }, [moduloAislado]);
+  useEffect(() => {
+    if (!piezaSel && !piezaCard) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (piezaCard) setPiezaCard(null); else setPiezaSel(null); e.stopPropagation(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [piezaSel, piezaCard]);
+  const ajusteHex = (b: Box): string | undefined => (b.ajuste?.color ? colorDeCatalogo(b.ajuste.color)?.hex : undefined);
+  const sostenido = useRef<{ t: ReturnType<typeof setTimeout> | null; ocultada: boolean }>({ t: null, ocultada: false });
+  const piezaProps = (b: Box) => (moduloAislado && !measureMode && !modoAbrir && b.moduleId === moduloAislado ? {
+    raycast: THREE.Mesh.prototype.raycast,
+    onPointerDown: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      sostenido.current.ocultada = false;
+      if (sostenido.current.t) clearTimeout(sostenido.current.t);
+      sostenido.current.t = setTimeout(() => { sostenido.current.ocultada = true; setPiezasOcultas(prev => (prev.includes(b.id) ? prev : [...prev, b.id])); setPiezaSel(null); setPiezaCard(null); document.body.style.cursor = 'auto'; }, 750);
+    },
+    onPointerUp: () => { if (sostenido.current.t) clearTimeout(sostenido.current.t); },
+    onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (sostenido.current.ocultada) { sostenido.current.ocultada = false; return; } if ((e.nativeEvent as MouseEvent).detail >= 2) return; setPiezaSel(p => (p === b.id ? null : b.id)); },
+    onDoubleClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); setPiezaSel(b.id); setPiezaCard(b.id); },
+    onPointerOver: (e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; },
+    onPointerOut: () => { if (sostenido.current.t) clearTimeout(sostenido.current.t); document.body.style.cursor = 'auto'; },
+  } : {});
   // Aislamiento de un módulo del Closet fit: solo se dibujan los muros, el cuerpo y sus piezas reales
   const wallHidden = (w: string | undefined) => (w === 'A' && vis.wallA === false) || (w === 'B' && vis.wallB === false) || (w === 'C' && vis.wallC === false);
   // puertas: chips Hoja, Marco y Tapaluz para ocultar o mostrar cada grupo de piezas
@@ -3547,8 +3875,18 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
     const [x, z] = toWorldXZ(b.x + b.sx / 2, b.y + b.sy / 2);
     return [x, (b.z + b.sz / 2) / 1000, z];
   };
-  const aperturas = useMemo(() => aperturasDeFrentes(boxes, boxCenter), [boxes, wallA, offsetZ]);
-  const estaAbierto = (grupo: string) => abiertosSolos[grupo] ?? modoAbrir;
+  const aperturas = useMemo(() => aperturasDeFrentes(boxes, boxCenter, spaceHeight / 1000), [boxes, wallA, offsetZ, spaceHeight]);
+  const estaAbierto = (grupo: string) => abiertosSolos[grupo] ?? abiertoDefecto;
+  // un clic abre o cierra ese cajón o puerta; el cubiertero oculto solo sale con el cajón de arriba abierto, y si ese se cierra el cubiertero se cierra también
+  const alternarApertura = (ap: InfoApertura) => setAbiertosSolos(o => {
+    const nuevo = !(o[ap.grupo] ?? abiertoDefecto);
+    const out = { ...o, [ap.grupo]: nuevo };
+    if (nuevo && ap.requiere) out[ap.requiere] = true;
+    if (!nuevo) aperturas.info.forEach(v => { if (v.requiere === ap.grupo) out[v.grupo] = false; });
+    return out;
+  });
+  // resolvedor de contactos: ninguna puerta abierta toca a otra
+  const angulosResueltos = useMemo(() => resolverContactos(aperturas.info, g => abiertosSolos[g] ?? abiertoDefecto), [aperturas, abiertosSolos, modoAbrir]);
 
   const baseWidth = wallA / 1000 + ((hasLeftClosure || hasRightClosure) ? (closureThickness * 2.5) : 0);
   const baseDepth = viewMode === 'plan' ? wallThickness : 1.5;
@@ -3629,6 +3967,29 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
           onShowAll={() => setIsoHidden([])}
         />
       )}
+      {moduloAislado && (() => {
+        const aislado = modulesIn.find(m => m.uniqueId === moduloAislado);
+        return (
+          <div data-overlay className="absolute top-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 whitespace-nowrap bg-white/95 backdrop-blur-md border border-indigo-200 rounded-xl shadow-md px-3 py-2 text-xs">
+            <span className="font-semibold text-slate-800">Módulo {aislado?.label ?? ''} aislado</span>
+            <span className="text-slate-400">· {aislado ? `${Math.round(aislado.width)} × ${Math.round(aislado.height)} × ${Math.round(aislado.depth)}` : ''}</span>
+            {onGuardarModulo && (
+              <button type="button" onClick={() => { const ok = onGuardarModulo(moduloAislado); setAvisoGuardado(ok ? 'Guardado en Mis módulos' : 'No se pudo guardar'); setTimeout(() => setAvisoGuardado(null), 2500); }}
+                className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors">Guardar en biblioteca</button>
+            )}
+            {piezasOcultas.length > 0 && <button type="button" onClick={() => setPiezasOcultas([])} className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium transition-colors">Mostrar piezas ocultas ({piezasOcultas.length})</button>}
+            <button type="button" onClick={() => setModuloAislado(null)} className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium transition-colors">Volver al ensamble</button>
+            {avisoGuardado && <span className="text-emerald-600 font-medium">{avisoGuardado}</span>}
+          </div>
+        );
+      })()}
+      {moduloAislado && divAbierto && onDivision && (
+        <DivisionesForm key={moduloAislado} lista={divisiones?.[moduloAislado] ?? []} onChange={(d) => onDivision(moduloAislado, d)} onClose={() => setDivAbierto(false)} />
+      )}
+      {moduloAislado && piezaCard && onAjustarPieza && (() => {
+        const pb = boxes.find(x => x.id === piezaCard);
+        return pb ? <PiezaCard key={pb.id} lam={laminaPiezas} b={pb} info={infoPieza?.(pb.id) ?? null} onChange={(p) => onAjustarPieza(pb.id, p)} onClose={() => { setPiezaCard(null); setPiezaSel(null); }} /> : null;
+      })()}
       <Canvas
         shadows="soft"
         gl={{
@@ -3646,6 +4007,8 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
         onPointerMissed={(e) => {
           // Un clic en vacío deselecciona; los clics sobre los controles HTML (editor, flechas) no cuentan
           if ((e.target as HTMLElement | null)?.closest?.('[data-overlay]')) return;
+          setPiezaSel(null);
+          setPiezaCard(null);
           setSelectedId(null);
           setEditingId(null);
           setContextId(null);
@@ -3724,13 +4087,14 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
 
         {vBoxes.filter(b => b.kind === 'wall').map(b => (
           <mesh key={b.id} position={boxCenter(b)} castShadow receiveShadow
-            {...(closetForm && !measureMode ? { onDoubleClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); setClosetSection({ section: 'muro', pos: [e.point.x, e.point.y, e.point.z] }); } } : {})}>
+            {...(closetForm && !measureMode ? { onDoubleClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); setClosetSection({ section: 'muro', pos: [e.point.x, e.point.y, e.point.z] }); } } : {})}
+            {...(moduloAislado ? { raycast: () => null } : {})}>
             <boxGeometry args={[b.sx / 1000, b.sz / 1000, b.sy / 1000]} />
             <meshStandardMaterial
               color={viewMode === 'plan' ? '#64748b' : (b.id.startsWith('closure') ? '#e2e8f0' : (b.wall === 'A' ? '#ffffff' : '#f8fafc'))}
-              opacity={viewMode === 'plan' ? 0.6 : b.name === 'Muro vano' ? 0.3 : 1}
-              transparent={viewMode === 'plan' || b.name === 'Muro vano'}
-              depthWrite={b.name !== 'Muro vano'}
+              opacity={viewMode === 'plan' ? 0.6 : b.name === 'Muro vano' ? 0.3 : moduloAislado ? 0.14 : 1}
+              transparent={viewMode === 'plan' || b.name === 'Muro vano' || !!moduloAislado}
+              depthWrite={b.name !== 'Muro vano' && !moduloAislado}
             />
             {viewMode !== 'frontal' && <Edges color={viewMode === 'plan' ? '#1e293b' : '#94a3b8'} linewidth={viewMode === 'plan' ? 2 : 1} />}
           </mesh>
@@ -3743,6 +4107,7 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
           const malla = (
           <mesh
             key={b.id}
+            {...(modoAbrir && apCaj ? { onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); alternarApertura(apCaj); } } : {})}
             position={boxCenter(b)}
             castShadow={viewMode !== 'frontal' && !isFitBody(b.name)}
             receiveShadow={viewMode !== 'frontal' && !isFitBody(b.name)}
@@ -3802,6 +4167,7 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
               onPointerOver: (e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; },
               onPointerOut: () => { document.body.style.cursor = 'auto'; },
             } : fitApi && (b.name.startsWith('Cuerpo ') || b.name.startsWith('Hueco ')) ? {} : fitIsolate && b.id.startsWith(fitIsolate + '-') ? {} : (b.name === 'Puerta rep fit' || b.name === 'Puerta fit') && fitApi && !measureMode ? {} : { raycast: () => null })}
+            {...piezaProps(b)}
             {...((b.name === 'Puerta rep fit' || b.name === 'Puerta fit') && fitApi && !measureMode && !fitIsolate ? {
               // clic en una puerta: si su cuerpo está seleccionado cambia la abertura de esa puerta (bisagra izquierda, derecha o arriba); si no, selecciona el cuerpo
               onClick: (e: ThreeEvent<MouseEvent>) => {
@@ -3831,7 +4197,7 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
             } : {})}
           >
             {b.face ? <FaceExtrude b={b} /> : <boxGeometry args={[b.sx / 1000, b.sz / 1000, b.sy / 1000]} />}
-            <MatVeta hex={isFitBody(b.name) ? (b.name === 'Cubo closet fit' ? '#bfdbfe' : fitCopySrc === b.id ? '#22c55e' : (fitSel === b.id || fitMulti.includes(b.id) || fitCopySrc === b.id) ? '#fb923c' : '#60a5fa') : b.name.startsWith('Sanitario') ? '#f8fafc' : isAmb(b.name) ? '#bae6fd' : b.name.startsWith('Espaldar') || b.name.includes('fondo') ? ((/tall-pantry/.test(b.moduleId ?? '') ? colores?.fondoAL ?? colores?.fondo : /tall-oven/.test(b.moduleId ?? '') ? colores?.fondoTH ?? colores?.fondo : colores?.puentes?.includes(b.moduleId ?? '') ? colores?.fondoPU ?? colores?.fondoMA : b.id.startsWith('panel-upper-') ? colores?.fondoMA : colores?.fondo) ?? '#e5e7eb') : isClosetDoor(b.name) ? '#cdb592' : (b.name.startsWith('Tubo') || b.name === 'Chapa puerta') ? '#9ca3af' : b.name === 'Televisor' ? '#111827' : colores && b.moduleId ? (/^(Gola superior|Gola media|Puente L)/.test(b.name) ? fachadaDe(colores, b.moduleId, b.id.startsWith('panel-upper-')) : b.expuesto && colores.fachada && colores.mb !== colores.fachada && !colores.puentes?.includes(b.moduleId) && !/tall-/.test(b.moduleId) ? (b.id.startsWith('panel-upper-') ? colores.fachadaMA ?? colores.fachada : colores.fachada) : /^(Visto|Pieza de dilatación|Dilatada)/.test(b.name) ? (colores.puentes?.includes(b.moduleId) ? colores.fachadaPU ?? colores.fachada : colores.fachada) : colores.puentes?.includes(b.moduleId) ? colores.pu ?? colores.ma : b.id.startsWith('panel-upper-') ? colores.ma : /tall-pantry/.test(b.moduleId) ? colores.al ?? colores.otros : /tall-oven/.test(b.moduleId) ? colores.th ?? colores.otros : /tall-/.test(b.moduleId) ? colores.otros : colores.mb) : b.name.startsWith('Entrepaño') ? '#f3e8d2' : (b.id.startsWith('panel-upper-') ? '#e8d3b0' : '#dcc5a0')} roughness={0.7} key={isFitBody(b.name) ? 'fit' : (doorsGhost && isClosetDoor(b.name)) || zocGhost(b.name) || isAmb(b.name) ? 'ghost' : 'solid'} transparent={isFitBody(b.name) || isAmb(b.name) || ((doorsGhost && isClosetDoor(b.name)) || zocGhost(b.name))} opacity={isFitBody(b.name) ? (b.name === 'Cubo closet fit' ? 0.08 : (fitApi?.fit.converted && fitApi.fit.bodies?.[b.id] && fitCopySrc !== b.id) ? 0.03 : b.name.startsWith('Hueco ') ? ((fitSel === b.id || fitMulti.includes(b.id) || fitCopySrc === b.id) ? 0.25 : 0.02) : (fitSel === b.id || fitMulti.includes(b.id) || fitCopySrc === b.id) ? 0.4 : 0.22) : isAmb(b.name) ? 0.5 : ((doorsGhost && isClosetDoor(b.name)) || zocGhost(b.name)) ? 0.25 : 1} depthWrite={!(isFitBody(b.name) || isAmb(b.name) || ((doorsGhost && isClosetDoor(b.name)) || zocGhost(b.name)))}  polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
+            <MatVeta hex={ajusteHex(b) ?? (isFitBody(b.name) ? (b.name === 'Cubo closet fit' ? '#bfdbfe' : fitCopySrc === b.id ? '#22c55e' : (fitSel === b.id || fitMulti.includes(b.id) || fitCopySrc === b.id) ? '#fb923c' : '#60a5fa') : b.name.startsWith('Sanitario') ? '#f8fafc' : isAmb(b.name) ? '#bae6fd' : b.name.startsWith('Espaldar') || b.name.includes('fondo') ? ((/tall-pantry/.test(b.moduleId ?? '') ? colores?.fondoAL ?? colores?.fondo : /tall-oven/.test(b.moduleId ?? '') ? colores?.fondoTH ?? colores?.fondo : colores?.puentes?.includes(b.moduleId ?? '') ? colores?.fondoPU ?? colores?.fondoMA : b.id.startsWith('panel-upper-') ? colores?.fondoMA : colores?.fondo) ?? '#e5e7eb') : isClosetDoor(b.name) ? '#cdb592' : (b.name.startsWith('Tubo') || b.name === 'Chapa puerta') ? '#9ca3af' : b.name === 'Televisor' ? '#111827' : colores && b.moduleId ? (/^(Gola superior|Gola media|Puente L|Frente interior)/.test(b.name) ? fachadaDe(colores, b.moduleId, b.id.startsWith('panel-upper-')) : b.expuesto && colores.fachada && colores.mb !== colores.fachada && !colores.puentes?.includes(b.moduleId) && !/tall-/.test(b.moduleId) ? (b.id.startsWith('panel-upper-') ? colores.fachadaMA ?? colores.fachada : colores.fachada) : /^(Visto|Pieza de dilatación|Dilatada)/.test(b.name) ? (colores.puentes?.includes(b.moduleId) ? colores.fachadaPU ?? colores.fachada : colores.fachada) : colores.puentes?.includes(b.moduleId) ? colores.pu ?? colores.ma : b.id.startsWith('panel-upper-') ? colores.ma : /tall-pantry/.test(b.moduleId) ? colores.al ?? colores.otros : /tall-oven/.test(b.moduleId) ? colores.th ?? colores.otros : /tall-/.test(b.moduleId) ? colores.otros : colores.mb) : b.name.startsWith('Entrepaño') ? '#f3e8d2' : (b.id.startsWith('panel-upper-') ? '#e8d3b0' : '#dcc5a0'))} roughness={0.7} key={isFitBody(b.name) ? 'fit' : (doorsGhost && isClosetDoor(b.name)) || zocGhost(b.name) || isAmb(b.name) ? 'ghost' : 'solid'} transparent={isFitBody(b.name) || isAmb(b.name) || ((doorsGhost && isClosetDoor(b.name)) || zocGhost(b.name))} opacity={isFitBody(b.name) ? (b.name === 'Cubo closet fit' ? 0.08 : (fitApi?.fit.converted && fitApi.fit.bodies?.[b.id] && fitCopySrc !== b.id) ? 0.03 : b.name.startsWith('Hueco ') ? ((fitSel === b.id || fitMulti.includes(b.id) || fitCopySrc === b.id) ? 0.25 : 0.02) : (fitSel === b.id || fitMulti.includes(b.id) || fitCopySrc === b.id) ? 0.4 : 0.22) : isAmb(b.name) ? 0.5 : ((doorsGhost && isClosetDoor(b.name)) || zocGhost(b.name)) ? 0.25 : 1} depthWrite={!(isFitBody(b.name) || isAmb(b.name) || ((doorsGhost && isClosetDoor(b.name)) || zocGhost(b.name)))}  polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
             {isFitBody(b.name) && viewMode === 'frontal' ? (
               // En frontal solo se dibuja el contorno de la cara frontal (una línea), sin las aristas de profundidad que se ven dobles
               b.name !== 'Cubo closet fit' && (() => { const hw = b.sx / 2000, hh = b.sz / 2000, zf = b.sy / 2000 + 0.002; return (
@@ -3841,6 +4207,7 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
             <Edges color={isFitBody(b.name) ? (fitCopySrc === b.id ? '#16a34a' : (fitSel === b.id || fitMulti.includes(b.id) || fitCopySrc === b.id) ? '#f97316' : b.name.startsWith('Hueco ') ? '#cbd5e1' : '#2563eb') : cajoneroSel !== 0 && closetSectionOf(b.name) === 'cajonero' && closetCajoneroIndex(b.name) === cajoneroSel ? '#ef4444' : b.moduleId && b.moduleId === selectedId ? '#ef4444' : (b.moduleId && pair.includes(b.moduleId) ? '#f59e0b' : '#5b4630')} linewidth={b.moduleId && (b.moduleId === selectedId || pair.includes(b.moduleId)) ? 3 : 1} />
             )}
             {isoSel === b.id && fitIsolate && <Edges color="#f97316" linewidth={3} />}
+            {piezaSel === b.id && moduloAislado && <Edges color="#f97316" linewidth={3} />}
             {puertaSel && puertaApi && b.id.startsWith('puerta-') && b.name !== 'Chapa puerta' && <Edges color="#f97316" linewidth={2} />}
             {b.name.startsWith('Cuerpo ') && fitApi && !fitApi.fit.converted && viewMode !== 'plan' && (() => {
               // en cubos: una línea por cada entrepaño del surrón (al convertir salen las piezas reales)
@@ -4456,6 +4823,36 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
           );
         })()}
 
+        {moduloAislado && !measureMode && piezaSel && onAjustarPieza && (() => {
+          // pieza del módulo aislado: flechas 3D (derecha, arriba y frente) que cambian solo la medida de esa pieza
+          const pc = boxes.find(x => x.id === piezaSel);
+          if (!pc) return null;
+          const [cx0, cy0, cz0] = boxCenter(pc);
+          const off = 0.04; // las flechas arrancan un poco separadas de la pieza para que el botón del centro no las tape
+          const dimsP = [pc.sx, pc.sy, pc.sz];
+          const clampV = (k: number) => (n: number) => limitarMedida(dimsP, k, n, laminaPiezas);
+          const abrirMedidas = () => setPiezaMedidas(v => !v);
+          // las flechas salen hacia afuera del módulo: cada una va en la cara de la pieza que queda más lejos del centro del módulo
+          const del = boxes.filter(q => q.moduleId === moduloAislado && q.kind !== 'wall');
+          const mx = del.length ? (Math.min(...del.map(q => q.x)) + Math.max(...del.map(q => q.x + q.sx))) / 2 : pc.x + pc.sx / 2;
+          const my = del.length ? (Math.min(...del.map(q => q.y)) + Math.max(...del.map(q => q.y + q.sy))) / 2 : pc.y + pc.sy / 2;
+          const mz = del.length ? (Math.min(...del.map(q => q.z)) + Math.max(...del.map(q => q.z + q.sz))) / 2 : pc.z + pc.sz / 2;
+          // una pieza que llega al centro del módulo en ese eje (un lateral en el alto, una base en el ancho) saca su flecha hacia arriba, a la derecha y al frente
+          const hMod = del.length ? Math.max(...del.map(q => q.z + q.sz)) - Math.min(...del.map(q => q.z)) : 0;
+          const xOut = pc.x + pc.sx / 2 >= mx - 20, yOut = pc.y + pc.sy / 2 >= my - 20, zOut = pc.z + pc.sz / 2 >= mz - hMod * 0.2;
+          const x1 = pc.x + pc.sx, y1 = pc.y + pc.sy, z1 = pc.z + pc.sz;
+          const ox = pc.x - (pc.ajuste?.dx ?? 0), oy = pc.y - (pc.ajuste?.dy ?? 0), oz = pc.z - (pc.ajuste?.dz ?? 0); // posición original sin el desplazamiento
+          return (
+            <>
+              <PiezaMoveHandle key={`pz-m-${pc.id}`} position={[cx0, cy0, cz0]} desp={[pc.ajuste?.dx ?? 0, pc.ajuste?.dy ?? 0, pc.ajuste?.dz ?? 0]} onChange={(d) => onAjustarPieza(pc.id, d)} />
+              <FitFaceHandle key={`pz-x-${pc.id}-${xOut}`} kind={xOut ? 'right' : 'left'} position={[cx0 + (xOut ? 1 : -1) * (pc.sx / 2000 + off), cy0, cz0]} axis={[xOut ? 1 : -1, 0, 0]} sign={1} start={() => pc.sx} onValue={(n) => { const v = clampV(0)(n); onAjustarPieza(pc.id, xOut ? { sx: v } : { sx: v, dx: x1 - v - ox }); }} current={pc.sx} min={5} controlsRef={controlsRef} onClick={abrirMedidas} largo={1.7} />
+              <FitFaceHandle key={`pz-z-${pc.id}-${zOut}`} kind={zOut ? 'up' : 'down'} position={[cx0, cy0 + (zOut ? 1 : -1) * (pc.sz / 2000 + off), cz0]} axis={[0, zOut ? 1 : -1, 0]} sign={1} start={() => pc.sz} onValue={(n) => { const v = clampV(2)(n); onAjustarPieza(pc.id, zOut ? { sz: v } : { sz: v, dz: z1 - v - oz }); }} current={pc.sz} min={5} controlsRef={controlsRef} onClick={abrirMedidas} largo={1.7} />
+              <FitFaceHandle key={`pz-y-${pc.id}-${yOut}`} kind={yOut ? 'front' : 'back'} position={[cx0, cy0, cz0 + (yOut ? 1 : -1) * (pc.sy / 2000 + off)]} axis={[0, 0, yOut ? 1 : -1]} sign={1} start={() => pc.sy} onValue={(n) => { const v = clampV(1)(n); onAjustarPieza(pc.id, yOut ? { sy: v } : { sy: v, dy: y1 - v - oy }); }} current={pc.sy} min={5} controlsRef={controlsRef} onClick={abrirMedidas} largo={1.7} />
+              {piezaMedidas && <PiezaMedidasForm b={pc} lam={laminaPiezas} position={[cx0, cy0, cz0]} onChange={(p) => onAjustarPieza(pc.id, p)} onClose={() => setPiezaMedidas(false)} />}
+            </>
+          );
+        })()}
+
         {closetForm && !measureMode && cajoneroSel !== 0 && (() => {
           const tapa = boxes.find(x => x.name === (cajoneroSel === 2 ? 'Tapa cajonero · 2' : 'Tapa cajonero'));
           if (!tapa) return null;
@@ -4494,9 +4891,11 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
           const malla = (
           <mesh key={b.id} position={boxCenter(b)} castShadow receiveShadow
             raycast={modoAbrir && ap ? THREE.Mesh.prototype.raycast : () => null}
-            {...(modoAbrir && ap ? { onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); setAbiertosSolos(o => ({ ...o, [ap.grupo]: !(o[ap.grupo] ?? modoAbrir) })); }, onPointerOver: () => { document.body.style.cursor = 'pointer'; }, onPointerOut: () => { document.body.style.cursor = 'auto'; } } : {})}>
+            {...(modoAbrir && ap ? { onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); alternarApertura(ap); }, onPointerOver: () => { document.body.style.cursor = 'pointer'; }, onPointerOut: () => { document.body.style.cursor = 'auto'; } } : {})}
+            {...piezaProps(b)}>
             <boxGeometry args={[b.sx / 1000, b.sz / 1000, b.sy / 1000]} />
-            <MatVeta hex={(/tall-pantry/.test(b.moduleId ?? '') ? colores?.fachadaAL ?? colores?.fachada : /tall-oven/.test(b.moduleId ?? '') ? colores?.fachadaTH ?? colores?.fachada : b.moduleId && colores?.puentes?.includes(b.moduleId) ? colores.fachadaPU ?? colores.fachadaMA ?? colores.fachada : b.id.startsWith('front-upper-') ? colores?.fachadaMA ?? colores?.fachada : colores?.fachada) ?? (b.id.startsWith('front-upper-') ? '#d6b48a' : '#c19a6b')} roughness={0.55} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
+            <MatVeta hex={ajusteHex(b) ?? ((/tall-pantry/.test(b.moduleId ?? '') ? colores?.fachadaAL ?? colores?.fachada : /tall-oven/.test(b.moduleId ?? '') ? colores?.fachadaTH ?? colores?.fachada : b.moduleId && colores?.puentes?.includes(b.moduleId) ? colores.fachadaPU ?? colores.fachadaMA ?? colores.fachada : b.id.startsWith('front-upper-') ? colores?.fachadaMA ?? colores?.fachada : colores?.fachada) ?? (b.id.startsWith('front-upper-') ? '#d6b48a' : '#c19a6b'))} roughness={0.55} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
+            {piezaSel === b.id && moduloAislado && <Edges color="#f97316" linewidth={3} />}
             <Edges color={b.moduleId && b.moduleId === selectedId ? '#ef4444' : (b.moduleId && pair.includes(b.moduleId) ? '#f59e0b' : '#3b2a1a')} linewidth={b.moduleId && (b.moduleId === selectedId || pair.includes(b.moduleId)) ? 3 : 1} />
             {(b.wall === 'A' || b.wall === 'B' || b.wall === 'C') && (
               <FrontOutline hw={(b.wall === 'A' ? b.sx : b.sy) / 2000} hh={b.sz / 2000} face={b.islandId ? 'z-' : b.wall === 'A' ? 'z+' : b.wall === 'B' ? 'x+' : 'x-'} depth={(b.wall === 'A' ? b.sy : b.sx) / 2000}
@@ -4520,7 +4919,7 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
             })()}
           </mesh>
         );
-          return ap ? <Aperturable key={b.id} abierto={estaAbierto(ap.grupo)} info={ap}>{malla}</Aperturable> : malla;
+          return ap ? <Aperturable key={b.id} abierto={estaAbierto(ap.grupo)} info={angulosResueltos.has(b.id) ? { ...ap, angulo: angulosResueltos.get(b.id) } : ap}>{malla}</Aperturable> : malla;
         })}
 
         {boxes.filter(b => b.kind === 'zocalo' || (b.kind === 'filler' && (b.id.includes('-upper-') ? vis.upper : vis.lower))).map(b => (
@@ -4597,8 +4996,8 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
               z0: (armBox.y - (box.y + box.sy / 2)) / 1000, z1: (armBox.y + armBox.sy - (box.y + box.sy / 2)) / 1000,
             } : undefined}
             module={mod}
-            onSplitHorizontal={(!measureMode && mod.height >= 200) ? onSplitHorizontal : undefined}
-            onSplitDepth={(!measureMode && mod.depth >= 200) ? onSplitDepth : undefined}
+            onSplitHorizontal={(!measureMode && !moduloAislado && mod.height >= 200) ? onSplitHorizontal : undefined}
+            onSplitDepth={(!measureMode && !moduloAislado && mod.depth >= 200) ? onSplitDepth : undefined}
             showLabel={(() => {
               // En planta un módulo bajo queda tapado por el mesón o por un aéreo: su letra no se muestra
               if (viewMode !== 'plan' || mod.type === 'UPPER' || mod.type === 'TALL') return true;
@@ -4608,7 +5007,7 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
               const underUpper = vis.upper && boxes.some(b => b.kind === 'upper' && inside(b));
               return !(underCounter || underUpper);
             })()}
-            onExtendFace={measureMode ? undefined : onExtendFace}
+            onExtendFace={measureMode || moduloAislado ? undefined : onExtendFace}
             hoverRef={hoverRef}
             resolveReference={(selfId, face, hoverId, point) => {
               const sb = findModuleBox(boxes, selfId);
@@ -4656,16 +5055,16 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
             onSetVistos={onSetModuleVistos}
             position={pos}
             rotation={rot}
-            onDelete={measureMode ? undefined : onDeleteModule}
-            onSplit={measureMode ? undefined : onSplitModule}
-            onEditDimension={measureMode ? undefined : onEditModuleDimension}
-            onDragPosition={measureMode ? undefined : onDragModule}
-            onResizeEdge={measureMode ? undefined : onResizeEdge}
+            onDelete={measureMode || moduloAislado ? undefined : onDeleteModule}
+            onSplit={measureMode || moduloAislado ? undefined : onSplitModule}
+            onEditDimension={measureMode || moduloAislado ? undefined : onEditModuleDimension}
+            onDragPosition={measureMode || moduloAislado ? undefined : onDragModule}
+            onResizeEdge={measureMode || moduloAislado ? undefined : onResizeEdge}
             controlsRef={controlsRef}
             hideLeftArrow={hasLeftJunction}
             hideRightArrow={hasRightJunction}
             viewMode={viewMode}
-            selected={!measureMode && pair.length < 2 && selectedId === mod.uniqueId}
+            selected={!measureMode && !moduloAislado && pair.length < 2 && selectedId === mod.uniqueId}
             marked={!measureMode && pair.includes(mod.uniqueId)}
             costado={(() => {
               const touches = (a: number, b: number) => Math.abs(a - b) <= 1;
@@ -4676,6 +5075,8 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
             })()}
             editing={editingId === mod.uniqueId}
             onSelect={measureMode ? undefined : selectModule}
+            onIsolate={measureMode ? undefined : setModuloAislado}
+            inerte={!!moduloAislado}
             onOpenEditor={measureMode ? undefined : mod.wall === 'Island' && onAbrirIsla && mod.islandId ? () => onAbrirIsla(mod.islandId!) : setEditingId}
             onCloseEditor={() => setEditingId(null)}
             contextOpen={contextId === mod.uniqueId}
@@ -5018,6 +5419,152 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
           </div>
         );
       })()}
+    </div>
+  );
+};
+
+
+/** Calibres de las piezas (mm): ninguna pieza pasa de 36 de espesor */
+export const CALIBRES_PIEZA = [5.5, 15, 18, 25, 36];
+interface LaminaPiezas { largo: number; ancho: number }
+/** Medida válida de una pieza en un eje: el eje más delgado es el calibre (solo los de la lista); los otros caben en la lámina (largo × ancho del formato) */
+const limitarMedida = (dims: number[], k: number, v: number, lam: LaminaPiezas): number => {
+  const orden = [0, 1, 2].sort((a, b) => dims[a] - dims[b]);
+  if (orden[0] === k) return CALIBRES_PIEZA.reduce((p, c) => (Math.abs(c - v) < Math.abs(p - v) ? c : p));
+  return Math.min(orden[2] === k ? lam.largo : lam.ancho, Math.max(20, Math.round(v)));
+};
+
+export interface PiezaInfo { nombre: string; canto: string; color: string; calibre: number; largo: number; ancho: number }
+
+/** Cuadro de información de una pieza (doble clic en el módulo aislado): todo es editable y se refleja en el 3D y en la lista de corte */
+const PiezaCard: React.FC<{ lam: LaminaPiezas; b: Box; info: PiezaInfo | null; onChange: (p: AjustePieza | null) => void; onClose: () => void }> = ({ lam, b, info, onChange, onClose }) => {
+  const drag = useDragOffset();
+  const aj = b.ajuste ?? {};
+  const nombre = aj.nombre ?? info?.nombre ?? b.name;
+  const canto = aj.canto ?? info?.canto ?? '';
+  const color = aj.color ?? info?.color ?? '';
+  const colorCanto = aj.colorCanto ?? /\d[LA]R?\s+([^\d\s][^\d]*?)(?=\s+\d|$)/.exec(canto)?.[1]?.trim() ?? '';
+  const dims = [b.sx, b.sy, b.sz];
+  const calibre = Math.min(...dims);
+  const ejes = ['sx', 'sy', 'sz'] as const;
+  const txt = (label: string, value: string, commit: (v: string) => void, ph?: string) => (
+    <label className="block">
+      <span className="text-[9px] font-semibold text-slate-500">{label}</span>
+      <input defaultValue={value} key={value} placeholder={ph} onBlur={(e) => { if (e.target.value !== value) commit(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-400" />
+    </label>
+  );
+  const num = (label: string, value: number, commit: (n: number) => void) => txt(label, String(Math.round(value * 10) / 10), (v) => { const n = Number(v.replace(',', '.')); if (isFinite(n) && n >= 1) commit(Math.min(2800, n)); });
+  const nombreCat = colorDeCatalogo(color)?.nombre;
+  return (
+    <div data-overlay data-module-editor className="absolute right-3 top-32 z-40 w-52 rounded-xl bg-white/97 border border-slate-200 shadow-xl p-2.5 space-y-1.5" style={{ ...drag.handle.style, ...drag.style }} onMouseDown={(e) => e.stopPropagation()} onPointerDown={(e) => { drag.handle.onPointerDown(e); e.stopPropagation(); }} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold text-slate-900 select-none" title="Arrastra para mover la ventana">⠿ Información de la pieza</span>
+        <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700 text-sm leading-none" title="Cerrar">×</button>
+      </div>
+      {txt('Nombre', nombre, (v) => onChange({ nombre: v }))}
+      <div className="grid grid-cols-2 gap-1.5">
+        <label className="block">
+          <span className="text-[9px] font-semibold text-slate-500">Calibre (mm)</span>
+          <select value={CALIBRES_PIEZA.includes(calibre) ? calibre : ''} onChange={(e) => onChange({ [ejes[dims.indexOf(calibre)]]: Number(e.target.value) })} className="w-full rounded-md border border-slate-200 bg-white px-1 py-0.5 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-400">
+            {!CALIBRES_PIEZA.includes(calibre) && <option value="">{calibre}</option>}
+            {CALIBRES_PIEZA.map(c => <option key={c} value={c}>{String(c).replace('.', ',')}</option>)}
+          </select>
+        </label>
+        {txt('Canto', canto, (v) => onChange({ canto: v }), 'ej. 1L 2A')}
+      </div>
+      {txt('Color del canto', colorCanto, (v) => onChange({ colorCanto: v }), 'igual al de la pieza')}
+      <div className="grid grid-cols-3 gap-1.5">
+        {num('Medida X', b.sx, (n) => onChange({ sx: limitarMedida(dims, 0, n, lam) }))}
+        {num('Medida Y', b.sy, (n) => onChange({ sy: limitarMedida(dims, 1, n, lam) }))}
+        {num('Alto Z', b.sz, (n) => onChange({ sz: limitarMedida(dims, 2, n, lam) }))}
+      </div>
+      {info && <div className="text-[10px] text-slate-400">Corte: {info.largo} × {info.ancho} mm</div>}
+      <div className="flex items-end gap-2">
+        <div className="flex-1">{txt('Color', color, (v) => onChange({ color: v }), 'ej. Blanco RH')}</div>
+        <span className="w-5 h-5 rounded-md border border-slate-300 shrink-0" style={{ backgroundColor: colorDeCatalogo(color)?.hex ?? '#e5e7eb' }} title={nombreCat ?? 'Color fuera del catálogo: solo cambia la lista de corte'} />
+      </div>
+      {b.ajuste && <button type="button" onClick={() => onChange(null)} className="w-full rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-600 py-1">Restablecer pieza</button>}
+    </div>
+  );
+};
+
+
+/** Formulario que abre el clic en una flecha de la pieza: calibre (5,5 · 15 · 18 · 25 · 36), largo y ancho dentro del formato de la lámina */
+const PiezaMedidasForm: React.FC<{ b: Box; lam: LaminaPiezas; position: [number, number, number]; onChange: (p: AjustePieza) => void; onClose: () => void }> = ({ b, lam, position, onChange, onClose }) => {
+  const dims = [b.sx, b.sy, b.sz];
+  const ejes = ['sx', 'sy', 'sz'] as const;
+  const orden = [0, 1, 2].sort((a, c) => dims[a] - dims[c]);
+  const kc = orden[0], ka = orden[1], kl = orden[2];
+  const campo = (label: string, k: number, tope: number) => (
+    <label className="flex items-center gap-1.5">
+      <span className="w-10 text-[10px] font-semibold text-slate-500">{label}</span>
+      <input defaultValue={String(Math.round(dims[k] * 10) / 10)} key={dims[k]} inputMode="decimal"
+        onBlur={(e) => { const n = Number(e.target.value.replace(',', '.')); if (isFinite(n) && n !== dims[k]) onChange({ [ejes[k]]: Math.min(tope, Math.max(20, Math.round(n))) }); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+        className="w-16 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-800 focus:outline-none focus:border-indigo-400" />
+      <span className="text-[9px] text-slate-400">máx. {tope}</span>
+    </label>
+  );
+  return (
+    <DreiHtml position={position} center zIndexRange={[135, 0]} style={{ pointerEvents: 'none' }}>
+      <div data-overlay className="pointer-events-auto absolute right-10 bottom-4 w-52 rounded-xl bg-white border border-slate-200 shadow-xl p-2 space-y-1.5" onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-semibold text-slate-700">Medidas de la pieza</span>
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700 text-sm leading-none">×</button>
+        </div>
+        <div>
+          <span className="text-[10px] font-semibold text-slate-500">Calibre (mm)</span>
+          <div className="mt-0.5 flex gap-1">
+            {CALIBRES_PIEZA.map(c => (
+              <button key={c} type="button" onClick={() => onChange({ [ejes[kc]]: c })}
+                className={`flex-1 rounded-md border px-1 py-0.5 text-[11px] font-medium ${Math.abs(dims[kc] - c) < 0.05 ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{String(c).replace('.', ',')}</button>
+            ))}
+          </div>
+        </div>
+        {campo('Largo', kl, lam.largo)}
+        {campo('Ancho', ka, lam.ancho)}
+        <div className="text-[9px] text-slate-400">Lámina {lam.largo} × {lam.ancho} mm</div>
+      </div>
+    </DreiHtml>
+  );
+};
+
+
+/** Formulario del módulo aislado (triple clic): agrega entrepaños o verticales (sencillos o dobles) y divide el interior en espacios iguales */
+const DivisionesForm: React.FC<{ lista: Division[]; onChange: (d: Division) => void; onClose: () => void }> = ({ lista, onChange, onClose }) => {
+  const drag = useDragOffset();
+  const [tipo, setTipo] = useState<TipoDivision>('entrepano');
+  const [cant, setCant] = useState(1);
+  const ETIQ: Record<TipoDivision, string> = { entrepano: 'Entrepaño', vertical: 'Vertical sencillo', 'vertical-doble': 'Vertical doble' };
+  return (
+    <div data-overlay data-module-editor {...drag.handle} className="absolute left-3 top-32 z-40 w-52 rounded-xl bg-white/97 border border-slate-200 shadow-xl p-2.5 space-y-2" style={{ ...drag.handle.style, ...drag.style }} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold text-slate-900 select-none" title="Arrastra para mover la ventana">⠿ Agregar división</span>
+        <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700 text-sm leading-none" title="Cerrar">×</button>
+      </div>
+      <div className="grid gap-1">
+        {(Object.keys(ETIQ) as TipoDivision[]).map(t => (
+          <button key={t} type="button" onClick={() => setTipo(t)} className={`rounded-md border px-2 py-1 text-[11px] font-medium text-left ${tipo === t ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{ETIQ[t]}</button>
+        ))}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span className="text-[10px] font-semibold text-slate-500">Cantidad</span>
+        <button type="button" onClick={() => setCant(c => Math.max(1, c - 1))} className="w-6 h-6 rounded-md border border-slate-200 bg-white text-slate-700 text-sm leading-none">−</button>
+        <span className="w-6 text-center text-xs font-semibold text-slate-800">{cant}</span>
+        <button type="button" onClick={() => setCant(c => Math.min(12, c + 1))} className="w-6 h-6 rounded-md border border-slate-200 bg-white text-slate-700 text-sm leading-none">+</button>
+      </div>
+      <button type="button" onClick={() => onChange({ tipo, cant })} className="w-full rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium py-1.5">Agregar y dividir en espacios iguales</button>
+      {lista.length > 0 && (
+        <div className="space-y-1 pt-1 border-t border-slate-100">
+          {lista.map(d => (
+            <div key={d.tipo} className="flex items-center justify-between text-[11px] text-slate-700">
+              <span>{ETIQ[d.tipo]} × {d.cant}</span>
+              <button type="button" onClick={() => onChange({ tipo: d.tipo, cant: 0 })} className="text-rose-600 hover:text-rose-700 font-medium">Quitar</button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

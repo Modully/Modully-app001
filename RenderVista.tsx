@@ -3,12 +3,12 @@ import { Canvas } from '@react-three/fiber';
 import { OrbitControls, ContactShadows, Edges, Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
-import { Sparkles, Check, Download, Share2, Sun, Sunset, Loader2, Box as BoxIcon, Image as ImageIcon } from 'lucide-react';
+import { Sparkles, Check, Download, Share2, Sun, Sunset, Loader2, Box as BoxIcon, Image as ImageIcon, Upload, X as XIcon } from 'lucide-react';
 import { applianceCenter, counterTopZ, findModuleBox, type Box } from './boxes';
 import type { Appliance, KitchenModule } from './types';
 import { hexConVeta, hexDe } from './colores';
 import { texturaVeta } from './veta';
-import { claveIAConfigurada, fotoConIA } from './fotoIA';
+import { claveIAConfigurada, fotoConIA, fotoEnEspacioReal } from './fotoIA';
 
 RectAreaLightUniformsLib.init();
 
@@ -364,6 +364,26 @@ export const RenderVista: React.FC<{
   const [pisoIA, setPisoIA] = useState<(typeof PISOS_IA)[number]['id']>('beige');
   const [luzIA, setLuzIA] = useState<(typeof LUCES_IA)[number]['id']>('dia');
   const [verFotoIA, setVerFotoIA] = useState(false);
+  const [modoIA, setModoIA] = useState<'estudio' | 'real'>('estudio');
+  const [fotoReal, setFotoReal] = useState<string | null>(null);
+  const [arrastrando, setArrastrando] = useState(false);
+  const cargarFotoReal = (f?: File | null) => {
+    if (!f || !f.type.startsWith('image/')) return;
+    const lector = new FileReader();
+    lector.onload = () => {
+      // se reduce a 1600 px como máximo para no enviar fotos enormes
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const cv = document.createElement('canvas');
+        cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height);
+        setFotoReal(cv.toDataURL('image/jpeg', 0.9));
+      };
+      img.src = String(lector.result);
+    };
+    lector.readAsDataURL(f);
+  };
   const lienzo = useRef<HTMLDivElement>(null);
   const controles = useRef<any>(null);
 
@@ -426,12 +446,14 @@ export const RenderVista: React.FC<{
     const luzSel = LUCES_IA.find(x => x.id === luzIA) ?? LUCES_IA[0];
     setIa(prev => ({ ...prev, estado: 'generando', error: undefined }));
     try {
-      const foto = await fotoConIA({
-        imagenPng: c.toDataURL('image/png'),
-        pisoPrompt: pisoSel.prompt,
-        luzPrompt: luzSel.prompt,
-        producto: nombre,
-      });
+      const foto = modoIA === 'real' && fotoReal
+        ? await fotoEnEspacioReal({ imagenPng: c.toDataURL('image/png'), fotoEspacio: fotoReal })
+        : await fotoConIA({
+          imagenPng: c.toDataURL('image/png'),
+          pisoPrompt: pisoSel.prompt,
+          luzPrompt: luzSel.prompt,
+          producto: nombre,
+        });
       setIa({ estado: 'lista', foto });
       setVerFotoIA(true);
       setGuardado('Foto realista generada con IA.');
@@ -863,15 +885,53 @@ export const RenderVista: React.FC<{
           <button
             type="button"
             onClick={generar}
-            disabled={ia.estado === 'generando'}
+            disabled={ia.estado === 'generando' || (modoIA === 'real' && !fotoReal)}
             className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white shadow-sm disabled:opacity-60 transition-colors"
           >
             {ia.estado === 'generando' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-            <span>{ia.estado === 'generando' ? 'Renderizando acabado fotorrealista...' : 'Generar Foto Realista (IA)'}</span>
+            <span>{ia.estado === 'generando' ? (modoIA === 'real' ? 'Integrando en tu espacio...' : 'Renderizando acabado fotorrealista...') : (modoIA === 'real' ? 'Integrar en mi espacio' : 'Generar Foto Realista (IA)')}</span>
           </button>
         </div>
 
+        {/* Modo: estudio o en el espacio real del cliente */}
+        <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200/70 text-xs font-medium">
+          <button type="button" onClick={() => setModoIA('estudio')} className={`px-3.5 py-1.5 rounded-lg transition-colors ${modoIA === 'estudio' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>Estudio (Elegir piso)</button>
+          <button type="button" onClick={() => setModoIA('real')} className={`px-3.5 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1.5 ${modoIA === 'real' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+            En mi espacio real
+            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-600 text-white leading-none">PRO</span>
+          </button>
+        </div>
+
+        {modoIA === 'real' && (
+          <div className="space-y-2 pt-1">
+            {fotoReal ? (
+              <div className="flex items-center gap-3">
+                <img src={fotoReal} alt="Foto de tu espacio" className="h-20 w-28 object-cover rounded-xl border border-slate-200" />
+                <div className="text-xs text-slate-600">
+                  <div className="font-medium text-slate-800">Foto cargada</div>
+                  <button type="button" onClick={() => setFotoReal(null)} className="mt-1 inline-flex items-center gap-1 text-rose-600 hover:text-rose-700 font-medium">
+                    <XIcon size={12} /> Quitar foto
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <label
+                onDragOver={e => { e.preventDefault(); setArrastrando(true); }}
+                onDragLeave={() => setArrastrando(false)}
+                onDrop={e => { e.preventDefault(); setArrastrando(false); cargarFotoReal(e.dataTransfer.files?.[0]); }}
+                className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-6 text-xs cursor-pointer transition-colors ${arrastrando ? 'border-indigo-400 bg-indigo-50 text-indigo-600' : 'border-slate-200 bg-slate-50/60 hover:bg-slate-50 text-slate-500'}`}
+              >
+                <Upload size={18} />
+                <span className="font-medium">Sube o arrastra una foto real de tu espacio</span>
+                <input type="file" accept="image/*" className="hidden" onChange={e => { cargarFotoReal(e.target.files?.[0]); e.target.value = ''; }} />
+              </label>
+            )}
+            <p className="text-[11px] text-slate-400">Tip: Gira el 3D en un ángulo similar al de tu foto antes de generar.</p>
+          </div>
+        )}
+
         {/* Selector visual compacto de Piso y Luz */}
+        {modoIA === 'estudio' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1 border-t border-slate-100">
           <div className="lg:col-span-8 space-y-1.5">
             <span className="text-xs font-semibold tracking-tight text-slate-700 block">Tipo de piso</span>
@@ -926,6 +986,7 @@ export const RenderVista: React.FC<{
             </div>
           </div>
         </div>
+        )}
 
         {!claveIAConfigurada() && (
           <div className="text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200/70 rounded-xl px-3.5 py-2.5">

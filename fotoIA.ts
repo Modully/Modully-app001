@@ -80,3 +80,53 @@ export async function fotoConIA(p: PedidoFoto): Promise<string> {
   if (/Entra con tu cuenta|no está puesta en el servidor|Supabase/i.test(msg)) throw new Error(msg);
   throw new Error(`No se pudo generar la foto: ${msg.slice(0, 300)}`);
 }
+
+const PROMPT_ESPACIO_REAL = `Eres un visualizador arquitectónico experto. Te entrego dos imágenes:
+- Imagen 1: Un diseño 3D exacto de mobiliario (cocina/mueble).
+- Imagen 2: La fotografía real del espacio donde se va a instalar.
+
+TAREA: Integra el mobiliario de la Imagen 1 dentro del espacio real de la Imagen 2, creando una fotografía fotorrealista del resultado final instalado.
+
+REGLAS ESTRICTAS:
+- Mantén EXACTAMENTE la distribución, cantidad de puertas, colores de melamina y electrodomésticos del diseño 3D (Imagen 1).
+- Conserva el piso, techo, ventanas, paredes y perspectiva real de la fotografía del espacio (Imagen 2). Si en la Imagen 2 hay muebles viejos o espacio vacío/en obra gris, reemplaza esa zona limpiamente por el mueble nuevo.
+- Iguala la iluminación natural, las sombras de contacto en el piso y paredes, y agrega luz LED cálida (3000K) realista debajo de los muebles altos.
+- Resultado 100% fotográfico, natural y sin objetos decorativos inventados.`;
+
+/** Integra el diseño 3D (captura del canvas) dentro de la foto real del espacio del cliente */
+export async function fotoEnEspacioReal(p: { imagenPng: string; fotoEspacio: string }): Promise<string> {
+  const apiKey = claveLocal();
+  if (!apiKey && !iaDisponible()) {
+    throw new Error('Configura GEMINI_API_KEY en .env.local o conecta Supabase para generar fotos con IA.');
+  }
+  const partir = (url: string) => {
+    const m = /^data:(image\/[\w.+-]+);base64,(.*)$/s.exec(url);
+    return { mimeType: m?.[1] ?? 'image/png', data: m?.[2] ?? url };
+  };
+  const a = partir(p.imagenPng), b = partir(p.fotoEspacio);
+  const contents = [{ role: 'user', parts: [
+    { inlineData: { mimeType: a.mimeType, data: a.data } },
+    { inlineData: { mimeType: b.mimeType, data: b.data } },
+    { text: PROMPT_ESPACIO_REAL },
+  ] }];
+  const directAI = apiKey ? new GoogleGenAI({ apiKey }) : null;
+
+  let ultimo: unknown = null;
+  for (const model of MODELOS) {
+    try {
+      const r = directAI
+        ? await directAI.models.generateContent({ model, contents, config: { responseModalities: ['IMAGE', 'TEXT'] } })
+        : await ia.models.generateContent({ model, contents });
+      const parte = r.candidates?.[0]?.content?.parts?.find(x => x.inlineData?.data);
+      if (parte?.inlineData?.data) return `data:${parte.inlineData.mimeType ?? 'image/png'};base64,${parte.inlineData.data}`;
+      ultimo = new Error('El servicio respondió sin imagen.');
+    } catch (e) {
+      ultimo = e;
+    }
+  }
+  const msg = ultimo instanceof Error ? ultimo.message : String(ultimo);
+  if (/429|quota|RESOURCE_EXHAUSTED/i.test(msg)) throw new Error('La cuota de generación de imágenes en Gemini está en 0 o agotada (429). Verifica la facturación del proyecto en Google AI Studio.');
+  if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(msg)) throw new Error('Gemini rechazó la clave API configurada. Verifica GEMINI_API_KEY en .env.local.');
+  if (/Entra con tu cuenta|no está puesta en el servidor|Supabase/i.test(msg)) throw new Error(msg);
+  throw new Error(`No se pudo integrar el diseño en tu espacio: ${msg.slice(0, 300)}`);
+}

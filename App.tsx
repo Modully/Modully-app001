@@ -28,7 +28,7 @@ import { Bosquejo, DatosBosquejo, EvidenciasBoceto, tramoModulos, anchosFila, an
 import { Inicio } from './Inicio';
 import { EsquemaModulos, EsquemaCorredera, Foco } from './EsquemaModulos';
 import { VistaLateral, TramoAltura } from './VistaLateral';
-import { ModulosEspeciales, ModuloEspecial, opcionesMuebleHorno, muebleDeVariante, etiquetaMueble, VARIANTE_POR_DEFECTO } from './ModulosEspeciales';
+import { ModulosEspeciales, ModuloEspecial, agregarABiblioteca, opcionesMuebleHorno, muebleDeVariante, etiquetaMueble, VARIANTE_POR_DEFECTO } from './ModulosEspeciales';
 import { ACABADOS, Acabados, AcabadosNivel, CALIBRES, PATAS_POR_MUEBLE, CATALOGO, Tablero, buscarColores, calTexto, colorDeCatalogo, completarAcabados, esBlanco, hexDe, tieneVeta } from './colores';
 import { vetaMiniatura } from './veta';
 import { PlanoLimpio } from './PlanoLimpio';
@@ -41,7 +41,8 @@ import { MiniEspacio } from './MiniEspacio';
 import { htmlLaminas } from './PanelLaminas';
 import { htmlPlanos } from './PlanosEnsamble';
 import { resizeSymmetric, snapToNeighbors } from './moduleResize';
-import type { CounterExtras, Box as BoxData } from './boxes';
+import type { CounterExtras, Box as BoxData, AjustePieza } from './boxes';
+import { cajasDeDivisiones, grupoDe, type Division } from './divisiones';
 import { closetDerived } from './boxes';
 import { PuertaCfg, DEFAULT_PUERTA, conTapaluz } from './puertas';
 import type { IslandItem, ColumnItem, ClosetConfig } from './types';
@@ -640,6 +641,7 @@ export default function App() {
   const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
   const [modulosPanelOpen, setModulosPanelOpen] = useState(false);
   const [isSidebarVisible, setIsSidebarVisible] = useState(true);
+  const [panelDerechoVisible, setPanelDerechoVisible] = useState(true); // panel derecho del Diseño 3D (resumen, color, módulos): se puede ocultar
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
   
   const [isElementsPanelOpen, setIsElementsPanelOpen] = useState(false);
@@ -652,7 +654,7 @@ export default function App() {
   const [correoSesion, setCorreoSesion] = useState<string | null>(null);
   useEffect(() => { sesionActual().then(s => setCorreoSesion(s?.user.email ?? null)).catch(() => {}); return alCambiarSesion(s => setCorreoSesion(s?.user.email ?? null)); }, []);
   const [focoEsquema, setFocoEsquema] = useState<Foco>(null); // zona del esquema que se está configurando en Configuración de módulos
-  const [modoAbrir, setModoAbrir] = useState(false); // 3D: puertas y cajones abiertos (con clic en cada frente se abre o cierra solo)
+  const [aperturaModo, setAperturaModo] = useState<'off' | 'abierto' | 'cerrado'>('off'); // 3D: puertas y cajones: apagado, todo abierto o todo cerrado (con clic en cada frente se abre o cierra solo)
   const [busquedaColor, setBusquedaColor] = useState(''); // buscador de colores del panel Color & Material
   const [isModulosModalOpen, setIsModulosModalOpen] = useState(false); // Configuración de módulos: colores y sistema, mesón, dilatación
   const guiaEspacio = useRef(false); // diseño nuevo: Espacio se abrió solo y al aplicarlo sigue Configuración de módulos
@@ -1199,12 +1201,30 @@ export default function App() {
   // gola en melamina corrida entre bajos (puente L continuo, costados internos 80 mm más cortos): se pide en Configuración de módulos
   const costadosCortos = acabados.golaCorrida && acabados.gola === 'melamina' && cfg.id === 'cocinas';
   const [corredera, setCorredera] = useState<{ tipo: 'full' | 'oculta'; menos10?: boolean; fondo15?: boolean }>({ tipo: 'full' });
-  const boxes = useMemo(() => buildBoxes({
+  const boxesBase = useMemo(() => buildBoxes({
     puerta: cfg.id === 'puertas' ? puerta : undefined, wallThickness: cfg.id === 'puertas' ? puerta.espesor : undefined, layout, wallA, wallB, wallC, spaceHeight, hasZocalo, zocaloHeight, zocaloDepth,
     modules: labeledModules, appliances, hasCounter, counterThickness, counterOverhang, hasSplash, splashHeight, counterExtras, islands: activeIslands, columns, closet: closetInput, fit: fitInput, lArm, hasLeftClosure, hasRightClosure,
     hasDilatation, dilatationGap, dilatationDepth, costadosCortos, laminaLargo: acabados.laminaLargo, corredera, aereoAbre: acabados.aereoAbre,
     calEstructura: { MA: acabados.MA.est.cal, MB: acabados.MB.est.cal, otros: acabados.MB.est.cal },
   }), [acabados.MA.est.cal, acabados.MB.est.cal, acabados.aereoAbre, acabados.laminaLargo, costadosCortos, corredera, cfg.id, puerta, layout, wallA, wallB, wallC, spaceHeight, hasZocalo, zocaloHeight, zocaloDepth, labeledModules, appliances, hasCounter, counterThickness, counterOverhang, hasSplash, splashHeight, counterExtras, activeIslands, columns, closetInput, fitInput, lArm, hasLeftClosure, hasRightClosure, hasDilatation, dilatationGap, dilatationDepth]);
+  // Ajustes a mano de cada pieza (doble clic en el módulo aislado): cambian sus medidas, color, canto y nombre en el 3D y en la lista de corte
+  const [ajustesPieza, setAjustesPieza] = useState<Record<string, AjustePieza>>({});
+  // Divisiones interiores de un módulo (entrepaños y verticales): se agregan desde el formulario del módulo aislado
+  const [divisiones, setDivisiones] = useState<Record<string, Division[]>>({});
+  const boxesConDiv = useMemo(() => (Object.keys(divisiones).length ? [...boxesBase, ...cajasDeDivisiones(boxesBase, divisiones)] : boxesBase), [boxesBase, divisiones]);
+  const cambiarDivision = (id: string, d: Division) => setDivisiones(prev => {
+    const resto = (prev[id] ?? []).filter(x => grupoDe(x.tipo) !== grupoDe(d.tipo));
+    const lista = d.cant > 0 ? [...resto, d] : resto;
+    const { [id]: _viejo, ...otros } = prev;
+    return lista.length ? { ...otros, [id]: lista } : otros;
+  });
+  const boxes = useMemo(() => (Object.keys(ajustesPieza).length
+    ? boxesConDiv.map(b => { const x = ajustesPieza[b.id]; return x ? { ...b, x: b.x + (x.dx ?? 0), y: b.y + (x.dy ?? 0), z: b.z + (x.dz ?? 0), sx: x.sx ?? b.sx, sy: x.sy ?? b.sy, sz: x.sz ?? b.sz, ajuste: x } : b; })
+    : boxesConDiv), [boxesConDiv, ajustesPieza]);
+  const ajustarPieza = (id: string, patch: AjustePieza | null) => setAjustesPieza(prev => {
+    if (!patch) { const { [id]: _quitar, ...resto } = prev; return resto; }
+    return { ...prev, [id]: { ...prev[id], ...patch } };
+  });
 
   // Fase 0: lista de piezas única, sacada de las mismas cajas que se dibujan
   const ctxPiezas = useMemo(() => ({ lineType, faceColor: colorDeCatalogo(faceColor)?.nombre ?? faceColor, acabados, corredera: corredera.tipo, conZocalo: hasZocalo, puentes: modules.filter(m => m.esPuente).map(m => m.uniqueId), puerta: cfg.id === 'puertas' ? puerta : undefined, abiertos: modules.filter(m => m.frontsLayout === 'open').map(m => m.uniqueId) }), [lineType, faceColor, acabados, corredera.tipo, hasZocalo, cfg.id, puerta, modules]);
@@ -1214,6 +1234,12 @@ export default function App() {
   const alacenaOn = specialModules.some(sm => sm.active && sm.kind === 'tall-pantry');
   const torreOn = specialModules.some(sm => sm.active && sm.kind === 'tall-oven');
   const lista = useMemo(() => listaDePiezas(boxes, ctxPiezas), [boxes, ctxPiezas]);
+  // lo que diría la lista de corte de una pieza sin los ajustes a mano (valores de partida del cuadro de la pieza)
+  const infoPieza = (id: string) => {
+    const b = boxesConDiv.find(x => x.id === id);
+    const p = b ? listaDePiezas([b], { ...ctxPiezas, parcial: true }).piezas[0] : undefined;
+    return p ? { nombre: p.name, canto: p.edgeType, color: p.color, calibre: p.thickness, largo: p.length, ancho: p.width } : null;
+  };
   // Regla: ningún módulo puede ocupar el mismo espacio que un electrodoméstico (ni otro módulo)
   const collisions = useMemo(() => findCollisions(boxes), [boxes]);
   const collidingBoxes = useMemo(() => {
@@ -2301,6 +2327,20 @@ export default function App() {
 
     const newModule: KitchenModule = { ...template, uniqueId: Math.random().toString(36).substr(2, 9), wall, positionX: currentWidth, quantity: 1, height: finalHeight, doorType: 'vertical', configType: template.width > 300 ? 'drawers' : 'doors', hasPlateRack: false, drawerCount: 3 };
     setModules(prev => [...prev, newModule]); return newModule.uniqueId;
+  };
+
+  // Módulo aislado en el 3D: se guarda en Mis módulos (biblioteca) con sus medidas y su frente actuales
+  const guardarModuloEnBiblioteca = (id: string): boolean => {
+    const m = modules.find(x => x.uniqueId === id);
+    if (!m) return false;
+    const nombre = window.prompt('Nombre del módulo en la biblioteca', m.name || `Módulo ${m.label ?? ''}`.trim());
+    if (nombre === null || !nombre.trim()) return false;
+    const frente: ModuloEspecial['frente'] = m.frontsLayout === 'open' ? 'abierto' : m.frontsLayout === 'drawers' || m.configType === 'drawers' ? 'cajones' : 'puertas';
+    return agregarABiblioteca({
+      id: '', nombre: nombre.trim(), nivel: m.type === 'UPPER' ? 'UPPER' : m.type === 'TALL' ? 'TALL' : 'LOWER',
+      ancho: Math.round(m.width), alto: Math.round(m.height), fondo: Math.round(m.depth), frente, cajones: m.drawerCount || 3, platero: !!m.hasPlateRack,
+      ...(m.muebleHorno ? { muebleHorno: m.muebleHorno } : {}),
+    });
   };
 
   // Mis módulos: agrega un módulo especial guardado al final de su nivel en el muro activo, con las medidas y el frente que se definieron
@@ -5957,7 +5997,13 @@ export default function App() {
                   onResizeEdge={handleResizeEdge3D}
                   onMoveAppliance={moveAppliance}
                   visibility={visibility}
-                  modoAbrir={modoAbrir}
+                  aperturaModo={aperturaModo}
+                  onGuardarModulo={guardarModuloEnBiblioteca}
+                  onAjustarPieza={ajustarPieza}
+                  divisiones={divisiones}
+                  onDivision={cambiarDivision}
+                  laminaPiezas={{ largo: acabados.laminaLargo, ancho: 1800 }}
+                  infoPieza={infoPieza}
                   verCorte={verCorte}
                   collisions={collidingBoxes}
                   measureMode={isMeasureMode}
@@ -6331,7 +6377,7 @@ export default function App() {
                   {activeView === 'frontal' && (
                     <button onClick={() => setVerCorte(v => !v)} aria-pressed={verCorte} title={verCorte ? 'Ocultar el corte A y su sección' : 'Mostrar el corte A y su sección'} className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all border ${verCorte ? 'bg-indigo-50 text-indigo-600 border-indigo-200 font-semibold' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>Corte</button>
                   )}
-                  <button onClick={() => setModoAbrir(v => !v)} aria-pressed={modoAbrir} title={modoAbrir ? 'Cerrar puertas y cajones' : 'Abrir puertas y cajones (luego un clic en un frente lo abre o lo cierra solo)'} className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all border inline-flex items-center gap-1.5 ${modoAbrir ? 'text-indigo-600 bg-indigo-50 border-indigo-200' : 'bg-transparent hover:bg-slate-50 text-slate-600 border-transparent'}`}><DoorOpen size={13} />{modoAbrir ? 'Cerrar' : 'Abrir'}</button>
+                  <button onClick={() => setAperturaModo(m => (m === 'off' ? 'abierto' : m === 'abierto' ? 'cerrado' : 'off'))} aria-pressed={aperturaModo !== 'off'} title={aperturaModo === 'off' ? 'Abrir puertas y cajones (luego un clic en un frente lo abre o lo cierra solo)' : aperturaModo === 'abierto' ? 'Cerrar todo (después un clic abre cada puerta o cajón solo)' : 'Salir de abrir y cerrar'} className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all border inline-flex items-center gap-1.5 ${aperturaModo !== 'off' ? 'text-indigo-600 bg-indigo-50 border-indigo-200' : 'bg-transparent hover:bg-slate-50 text-slate-600 border-transparent'}`}><DoorOpen size={13} />{aperturaModo === 'off' ? 'Abrir' : aperturaModo === 'abierto' ? 'Cerrar todo' : 'Listo'}</button>
                   <div className="w-px h-4 bg-slate-200 mx-0.5" />
                   <button onClick={undo} disabled={!canUndo} title="Deshacer (Ctrl+Z)" aria-label="Deshacer" className="p-1.5 rounded-lg hover:bg-slate-50 text-slate-600 disabled:opacity-30 disabled:cursor-not-allowed transition-all">
                     <Undo2 size={14} />
@@ -6411,7 +6457,11 @@ export default function App() {
             </div>
 
             {/* Panel derecho intuitivo: resumen, acciones clave, tarjetas de módulos, Color & Material y CTA final */}
-            <aside className="w-80 xl:w-[360px] shrink-0 bg-white border-l border-slate-200/80 flex flex-col h-full overflow-hidden z-20">
+            {!panelDerechoVisible && (
+              <button onClick={() => setPanelDerechoVisible(true)} title="Mostrar el panel del diseño" aria-label="Mostrar el panel del diseño" className="absolute right-0 top-20 z-[56] bg-white/95 backdrop-blur-md border border-slate-200 p-2.5 rounded-l-2xl shadow-sm text-indigo-600 hover:pl-3.5 transition-all"><ChevronLeft size={18} /></button>
+            )}
+            <aside className={`relative shrink-0 bg-white border-l border-slate-200/80 flex flex-col h-full overflow-hidden z-20 transition-all duration-300 ${panelDerechoVisible ? 'w-80 xl:w-[360px]' : 'w-0 border-l-0 opacity-0 pointer-events-none'}`}>
+              <button onClick={() => setPanelDerechoVisible(false)} title="Ocultar el panel del diseño" aria-label="Ocultar el panel del diseño" className="absolute top-1.5 left-1.5 z-30 w-6 h-6 flex items-center justify-center rounded-lg bg-white/90 border border-slate-200 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"><ChevronRight size={14} /></button>
               {/* Resumen y acciones rápidas de modulación */}
               <div className="p-4 border-b border-slate-100 space-y-3">
                 <div className="flex items-center gap-3">

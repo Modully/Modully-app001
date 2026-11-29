@@ -46,6 +46,14 @@ const MUEBLES_INFERIORES: ModuloEspecial[] = [
 
 const CLAVE = 'modully-modulos-especiales';
 const cargar = (): ModuloEspecial[] => { try { const v = JSON.parse(localStorage.getItem(CLAVE) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+/** Agrega un módulo a "Mis módulos" (se guarda en este equipo); devuelve false si el navegador no deja guardar */
+export const agregarABiblioteca = (e: ModuloEspecial): boolean => {
+  try {
+    const lista = cargar();
+    localStorage.setItem(CLAVE, JSON.stringify([...lista, { ...e, id: `esp-${Date.now().toString(36)}` }]));
+    return true;
+  } catch { return false; }
+};
 const guardar = (l: ModuloEspecial[]) => { try { localStorage.setItem(CLAVE, JSON.stringify(l)); } catch { /* sin almacenamiento: queda solo en esta sesión */ } };
 
 const NIVELES: Record<NivelEspecial, { nombre: string; ancho: number; alto: number; fondo: number }> = {

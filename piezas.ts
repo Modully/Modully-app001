@@ -86,6 +86,13 @@ const REGLAS: Regla[] = [
   { re: /^marco/, parte: undefined, papel: 'estructura', canto: '2L', confirmar: true },
 ];
 
+/** Pone el color del canto a cada grupo del canto ("1L 2A" + Ambar → "1L Ambar 2A Ambar"); sin color deja el canto como está */
+const conColorCanto = (canto: string, color?: string): string => {
+  const c = color?.trim();
+  const grupos = canto.match(/\d[LA]R?/g);
+  return c && grupos ? grupos.map(g => `${g} ${c}`).join(' ') : canto;
+};
+
 /** Lo que no se corta en tablero */
 /** Piezas paradas cuya veta va vertical (el LAR es su alto), como en los planos: Lateral 400 x 532, Puerta Caj 298 x 748, Lat Caj 1800 x 250 */
 const VETA_VERTICAL = /^(lateral(?! cajon)|costado|division|puerta|frente|hoja|tapa de hoja|espaldar|visto|marco|batiente|dilatada|liston|larguero|tapaluz)/;
@@ -272,7 +279,8 @@ export function listaDePiezas(boxes: Box[], ctx: ContextoPiezas): ListaPiezas {
       else if (rig === false) canto = canto.replace(/(\d[LA])R/g, '$1');
     }
     if (/^dilatada esquinero/.test(n)) an = 140; // las dos dilatadas de la esquina (70 + 70) salen de una pieza de 140
-    push({ name: parte, quantity: 1, length: lar, width: an, thickness: cal, color, edgeType: canto, papel, modulos: [], confirmar: !r || r.confirmar }, moduloDe(b));
+    const aj = b.ajuste; // lo que el carpintero cambió a mano en esta pieza manda sobre la regla
+    push({ name: aj?.nombre?.trim() || parte, quantity: 1, length: lar, width: an, thickness: cal, color: aj?.color?.trim() || color, edgeType: conColorCanto(aj?.canto !== undefined ? aj.canto.trim() : canto, aj?.colorCanto), papel, modulos: [], confirmar: aj ? false : (!r || r.confirmar) }, moduloDe(b));
   });
 
   // orden del carpintero: calibre, color, canto; el mesón al final

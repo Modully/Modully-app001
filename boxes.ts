@@ -43,7 +43,11 @@ export interface Cutout {
   sy: number;
 }
 
+/** Cambios hechos a mano a una pieza (doble clic en el módulo aislado): nombre, medidas, color y canto de la lista de corte */
+export interface AjustePieza { nombre?: string; dx?: number; dy?: number; dz?: number; sx?: number; sy?: number; sz?: number; color?: string; canto?: string; colorCanto?: string }
+
 export interface Box {
+  ajuste?: AjustePieza; // ajustes manuales de esta pieza (los pone la app sobre las cajas generadas)
   id: string;
   name: string;
   kind: BoxKind;
@@ -660,6 +664,8 @@ export function buildBoxes(input: BuildBoxesInput): Box[] {
           piece('Gola media horizontal', inner, GOLA_WIDTH, E, E, 0, 330);
           piece('Gola media vertical', inner, E, GOLA_WIDTH, E, E, 330 + E);
           ([['Inferior', 35, 180, 0], ['Medio', 445, 100, 0], ['Cubiertero', 605, 70, 18]] as const).forEach(([nm, zb, hh, ov]) => cajon(nm, zb, hh, ov));
+          // el cubiertero oculto lleva su propio frente interior (plano del carpintero: 110 de alto, el ancho interno − 10, de 18, 4LR), detrás del frente grande
+          piece('Frente interior cubiertero', inner - 10, FRONT_THICKNESS, 110, E + 5, 0, 605 - 20);
         } else if (W >= 450) {
           // regla del carpintero: en el bajo el entrepaño mide el fondo del lateral − 90 y va atrás, contra los amarres
           piece('Entrepaño', inner, D - 90, E, E, 90 - E, SHELF_Z);
