@@ -2427,7 +2427,21 @@ export default function App() {
     setFotoBoceto(null);
     setActiveTab('design');
   };
+  // Empezar de cero: nada del diseño anterior pasa al nuevo (equipos, colores, módulos, ajustes de piezas, divisiones, herrajes, historial ni aprobación)
+  const limpiarDisenoAnterior = (producto: SectionId) => {
+    delete sectionStore.current[producto];
+    const h = history.current;
+    if (h.timer) { clearTimeout(h.timer); h.timer = null; }
+    h.past = []; h.future = []; h.committed = null; h.committedKey = '';
+    setAjustesPieza({}); setDivisiones({}); setCondLado('auto');
+    setProductoActivo(null); setAprobadoKey(null); aprobadoAlAbrir.current = false;
+    setParaBiblioteca(null); setAvisoAprobar(null); huellaBiblioteca.current = null;
+    setBosquejoListo(false);
+  };
   const crearDesdeBosquejo = (d: DatosBosquejo, foto?: string, evidencias?: EvidenciasBoceto) => {
+    // un boceto nuevo es un diseño nuevo: parte de los valores normales del producto, no del diseño que estaba abierto
+    limpiarDisenoAnterior(d.producto);
+    if (d.producto === section) { applySnapshot(makeSectionDefaults(d.producto)); bumpHistory(); }
     setFotoBoceto(foto ?? null); setEvidenciasBoceto(evidencias ?? null); setProductoActivo(null);
     espacioGuiado.current[d.producto] = true;
     switchSection(d.producto);
@@ -7327,9 +7341,7 @@ export default function App() {
                 onAbrirCategoria={id => { switchSection(id); setActiveTab('design'); }}
                 onFase={f => setActiveTab(f)}
                 onCrearDesdeCero={() => {
-                  setProductoActivo(null);
-                  setAprobadoKey(null);
-                  setBosquejoListo(false);
+                  limpiarDisenoAnterior(section);
                   setFotoBoceto(null);
                   setEvidenciasBoceto(null);
                   applySnapshot(makeSectionDefaults(section));
