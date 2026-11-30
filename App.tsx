@@ -196,16 +196,39 @@ function useDragOffset() {
   return { style: { transform: `translate(${off.x}px, ${off.y}px)` } as React.CSSProperties, handle: { onPointerDown: start, style: { cursor: 'move', touchAction: 'none' } as React.CSSProperties } };
 }
 
-const DeferredNumber: React.FC<{ value: number; onCommit: (n: number) => void; className?: string }> = ({ value, onCommit, className }) => {
+/** Calcula una operación básica escrita a mano ("2500+100", "3000 - 250", "(1200+300)/2", "600*2"); null si no es válida. Sin eval. */
+const evaluarOperacion = (texto: string): number | null => {
+  const s = texto.replace(/\s+/g, '').replace(/,/g, '.').replace(/[x×]/gi, '*').replace(/÷/g, '/');
+  if (!s || !/^[0-9.+\-*/()]+$/.test(s)) return null;
+  let i = 0;
+  const expr = (): number => { let v = term(); while (s[i] === '+' || s[i] === '-') { const o = s[i++]; const t = term(); v = o === '+' ? v + t : v - t; } return v; };
+  const term = (): number => { let v = factor(); while (s[i] === '*' || s[i] === '/') { const o = s[i++]; const f = factor(); v = o === '*' ? v * f : v / f; } return v; };
+  const factor = (): number => {
+    if (s[i] === '-') { i++; return -factor(); }
+    if (s[i] === '+') { i++; return factor(); }
+    if (s[i] === '(') { i++; const v = expr(); if (s[i] !== ')') return NaN; i++; return v; }
+    const m = /^\d*\.?\d+|^\d+\.?/.exec(s.slice(i));
+    if (!m) return NaN;
+    i += m[0].length;
+    return parseFloat(m[0]);
+  };
+  const r = expr();
+  return i === s.length && Number.isFinite(r) ? r : null;
+};
+
+const DeferredNumber: React.FC<{ value: number; onCommit: (n: number) => void; className?: string; operaciones?: boolean }> = ({ value, onCommit, className, operaciones }) => {
   const [draft, setDraft] = useState<string | null>(null);
   const finish = (apply: boolean) => {
-    const n = draft === null ? NaN : parseFloat(draft);
+    // con operaciones el campo es de texto: se puede escribir una suma o resta (2500+100) y al confirmar se calcula
+    const n = draft === null ? NaN : operaciones ? (evaluarOperacion(draft) ?? NaN) : parseFloat(draft);
     setDraft(null);
     if (apply && !isNaN(n)) onCommit(n);
   };
   return (
     <input
-      type="number"
+      type={operaciones ? 'text' : 'number'}
+      inputMode={operaciones ? 'decimal' : undefined}
+      title={operaciones ? 'Puedes escribir una operación: 2500+100, 3000-250, 600*2' : undefined}
       value={draft ?? value}
       onChange={(e) => setDraft(e.target.value)}
       onFocus={(e) => e.currentTarget.select()}
@@ -4855,8 +4878,8 @@ export default function App() {
                                     return (
                                   <label className="flex flex-col gap-0.5 text-[9px] font-bold text-slate-400" title="Distancia desde el 0 (esquina interior del muro) hasta el centro del equipo (mm): es la misma cota de la vista en planta">{app.type === 'fridge' ? 'Ajustar posición (mm)' : app.wall === 'Island' ? 'Distancia al inicio (mm)' : 'Distancia al centro desde el 0 (mm)'}
                                     {/* se escribe completo y se aplica al terminar (Enter o salir del campo): si se aplicara a cada tecla, la posición se limitaría con números a medias */}
-                                    <DeferredNumber value={Math.round(app.distance + desfase)} className={numMini} onCommit={n => {
-                                      const d = Math.round(n - desfase);
+                                    <DeferredNumber operaciones value={Math.round(app.distance + desfase)} className={numMini} onCommit={n => {
+                                      const d = n - desfase; // sin redondear: con la mitad del ancho en .5 el valor mostrado cambiaba en 1 mm (2500 → 2501)
                                       if (app.wall === 'Island') updateApplianceProp(app.type, 'distance', d);
                                       else moveAppliance(app.type, app.wall as WallName, d);
                                     }} /></label>
