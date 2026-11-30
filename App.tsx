@@ -24,7 +24,7 @@ import { listaDePiezas, exportarListadoDeCorte, bordesDeCanto, archivoListadoDeC
 import { Optimizador } from './PanelLaminas';
 import { PlanosEnsamble } from './PlanosEnsamble';
 import { RenderVista } from './RenderVista';
-import { Bosquejo, DatosBosquejo, EvidenciasBoceto, tramoModulos, anchosFila, anchoComun, estrategiaPorAncho, HOLGURA_MURO } from './Bosquejo';
+import { Bosquejo, borrarBosquejoGuardado, hayBosquejoGuardado, DatosBosquejo, EvidenciasBoceto, tramoModulos, anchosFila, anchoComun, estrategiaPorAncho, HOLGURA_MURO } from './Bosquejo';
 import { Inicio } from './Inicio';
 import { EsquemaModulos, EsquemaCorredera, Foco } from './EsquemaModulos';
 import { VistaLateral, TramoAltura } from './VistaLateral';
@@ -2427,6 +2427,9 @@ export default function App() {
     setFotoBoceto(null);
     setActiveTab('design');
   };
+  // Boceto nuevo: se borra el boceto guardado (foto, lectura y notas) y la pantalla de Boceto arranca vacía. Mientras se trabaja el proyecto, el boceto sigue en su lugar.
+  const [bosquejoKey, setBosquejoKey] = useState(0);
+  const empezarBosquejoNuevo = () => { borrarBosquejoGuardado(); setBosquejoKey(k => k + 1); setBosquejoListo(false); productoPendiente.current = null; };
   // Empezar de cero: nada del diseño anterior pasa al nuevo (equipos, colores, módulos, ajustes de piezas, divisiones, herrajes, historial ni aprobación)
   const limpiarDisenoAnterior = (producto: SectionId) => {
     delete sectionStore.current[producto];
@@ -2438,11 +2441,38 @@ export default function App() {
     setParaBiblioteca(null); setAvisoAprobar(null); huellaBiblioteca.current = null;
     setBosquejoListo(false);
   };
+  // Producto de un proyecto que se empieza vacío (de cero o desde un boceto): el boceto lo toma como suyo al terminar de leerse
+  const productoPendiente = useRef<ProductoActivo | null>(null);
+  const empezarProducto = (modo: 'cero' | 'boceto', prod: ProductoActivo, sec: SectionId) => {
+    empezarBosquejoNuevo();           // el boceto anterior no se arrastra al producto nuevo
+    limpiarDisenoAnterior(sec);       // ni el diseño anterior
+    if (sec === section) { applySnapshot(makeSectionDefaults(sec)); bumpHistory(); } else switchSection(sec);
+    setFotoBoceto(null); setEvidenciasBoceto(null);
+    setProductoActivo(prod); setAprobadoKey(null);
+    if (modo === 'cero') {
+      productoPendiente.current = null;
+      espacioGuiado.current[sec] = false;
+      setActiveTab('design');
+      setIsWorkspaceModalOpen(true);
+    } else {
+      productoPendiente.current = prod;
+      setActiveTab('bosquejo');
+    }
+  };
   const crearDesdeBosquejo = (d: DatosBosquejo, foto?: string, evidencias?: EvidenciasBoceto) => {
     // un boceto nuevo es un diseño nuevo: parte de los valores normales del producto, no del diseño que estaba abierto
+    const pend = productoPendiente.current; productoPendiente.current = null;
     limpiarDisenoAnterior(d.producto);
     if (d.producto === section) { applySnapshot(makeSectionDefaults(d.producto)); bumpHistory(); }
-    setFotoBoceto(foto ?? null); setEvidenciasBoceto(evidencias ?? null); setProductoActivo(null);
+    setFotoBoceto(foto ?? null); setEvidenciasBoceto(evidencias ?? null); setProductoActivo(pend);
+    if (pend) {
+      // el producto del proyecto ya existe: la foto del boceto y sus notas se guardan en él
+      const base = pend.nombre.replace(/[^\wáéíóúñÁÉÍÓÚÑ -]+/g, '').trim().replace(/\s+/g, '_') || 'producto';
+      const fotosB = evidencias?.fotos.length ? evidencias.fotos : foto ? [foto] : [];
+      const docsB: DocumentoNuevo[] = fotosB.map((f, i) => ({ tipo: 'boceto', nombre: `Boceto_${base}${i ? `_${i + 1}` : ''}.jpg`, archivo: archivoDeDataURL(f) }));
+      if (evidencias?.notas) docsB.push({ tipo: 'notas', nombre: `Notas_boceto_${base}.txt`, archivo: new Blob([evidencias.notas], { type: 'text/plain;charset=utf-8' }) });
+      if (docsB.length) subirDocumentos(pend.id, docsB, false).catch(() => { /* el boceto sigue en el navegador: se puede volver a guardar */ });
+    }
     espacioGuiado.current[d.producto] = true;
     switchSection(d.producto);
     setWallA(d.A); setSpaceHeight(d.alto);
@@ -7328,7 +7358,10 @@ export default function App() {
                 documentos={docsDelDiseno}
                 nuevoTrigger={nuevoProyectoTick}
                 onProductoActivo={p => { setProductoActivo(p); setAprobadoKey(null); if (p) setFotoBoceto(null); }}
-                onAbrir={abrirProductoGuardado} />
+                onAbrir={abrirProductoGuardado}
+                disenoVacio={s => makeSectionDefaults(s)}
+                hayDisenoAbierto={labeledModules.length > 0}
+                onEmpezar={empezarProducto} />
               <div className="pt-2">
                 <Biblioteca recargar={bibRecargar} onUsar={(sec, datos, nombre) => abrirDeBiblioteca(sec, datos, nombre)} onAbrir={(sec, datos) => abrirDeBiblioteca(sec, datos)} />
               </div>
@@ -7345,7 +7378,9 @@ export default function App() {
                 onProducto={id => switchSection(id)}
                 onAbrirCategoria={id => { switchSection(id); setActiveTab('design'); }}
                 onFase={f => setActiveTab(f)}
+                onNuevoBoceto={() => { empezarBosquejoNuevo(); setActiveTab('bosquejo'); }}
                 onCrearDesdeCero={() => {
+                  empezarBosquejoNuevo();
                   limpiarDisenoAnterior(section);
                   setFotoBoceto(null);
                   setEvidenciasBoceto(null);
@@ -7392,13 +7427,13 @@ export default function App() {
                   </div>
                 </div>
               )}
-              {!bosquejoListo && labeledModules.length > 0 && (fotoBoceto || evidenciasBoceto) && (
+              {!bosquejoListo && labeledModules.length > 0 && (fotoBoceto || evidenciasBoceto || hayBosquejoGuardado()) && (
                 <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3">
                   <button onClick={() => setBosquejoListo(true)} className="rounded-xl px-4 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white transition-colors">Ver resumen en limpio</button>
                   <span className="text-xs font-medium text-indigo-700">Aquí están tu foto y tus notas. Se guardan como evidencias cuando agregas el diseño a un proyecto.</span>
                 </div>
               )}
-              <div className={bosquejoListo && labeledModules.length > 0 ? 'hidden' : ''}><Bosquejo actual={section} onCrear={crearDesdeBosquejo} /></div>
+              <div className={bosquejoListo && labeledModules.length > 0 ? 'hidden' : ''}><Bosquejo key={bosquejoKey} actual={section} onCrear={crearDesdeBosquejo} /></div>
             </div>
           </div>
         )}

@@ -60,7 +60,10 @@ export const Proyectos: React.FC<{
   nuevoTrigger?: number;
   onProductoActivo: (p: ProductoActivo | null) => void;
   onAbrir: (seccion: SectionId, datos: unknown, producto: ProductoActivo) => void;
-}> = ({ seccion, diseñoActual, documentos, nuevoTrigger, onProductoActivo, onAbrir }) => {
+  disenoVacio: (seccion: SectionId) => unknown;   // diseño en blanco del producto (valores normales, sin nada del diseño anterior)
+  hayDisenoAbierto: boolean;                      // hay un diseño con módulos abierto: se puede agregar tal cual
+  onEmpezar: (modo: 'cero' | 'boceto', producto: ProductoActivo, seccion: SectionId) => void; // empezar un producto de cero o desde un boceto
+}> = ({ seccion, diseñoActual, documentos, nuevoTrigger, onProductoActivo, onAbrir, disenoVacio, hayDisenoAbierto, onEmpezar }) => {
   const clienteInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!nuevoTrigger) return;
@@ -81,7 +84,8 @@ export const Proyectos: React.FC<{
   const [abierto, setAbierto] = useState<string | null>(null);
   const [disenos, setDisenos] = useState<DisenoGuardado[]>([]);
   const [nuevo, setNuevo] = useState({ cliente: '', nombre: '' });
-  const [nuevoProd, setNuevoProd] = useState({ nombre: '', ubicacion: '', cantidad: 1 }); // producto que se agrega con el diseño abierto
+  const [nuevoProd, setNuevoProd] = useState({ nombre: '', ubicacion: '', cantidad: 1 }); // producto que se agrega al proyecto
+  const [eligiendo, setEligiendo] = useState<DisenoGuardado | null>(null); // producto vacío que se abre: se elige cómo empezar
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
 
   useEffect(() => { sesionActual().then(s => { setSesion(s); setListo(true); }); return alCambiarSesion(setSesion); }, []);
@@ -118,6 +122,34 @@ export const Proyectos: React.FC<{
           </div>
         </div>
       )}
+      {eligiendo && (() => {
+        const pr = proyectos.find(p => p.id === eligiendo.proyecto_id);
+        const prod: ProductoActivo = { id: eligiendo.id, nombre: eligiendo.nombre, proyectoId: eligiendo.proyecto_id, cliente: pr?.cliente ?? '', aprobado: !!eligiendo.aprobado_at };
+        const sec = eligiendo.seccion as SectionId;
+        const opcion = 'w-full text-left rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 px-4 py-3 transition-colors';
+        return (
+          <div className="fixed inset-0 z-[300] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setEligiendo(null)}>
+            <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xl p-5 max-w-sm w-full space-y-3" onClick={e => e.stopPropagation()}>
+              <div>
+                <div className="text-sm font-semibold text-slate-900">¿Cómo quieres empezar «{eligiendo.nombre}»?</div>
+                <div className="text-xs text-slate-500 mt-0.5">Este producto aún no tiene módulos.</div>
+              </div>
+              <button className={opcion} onClick={() => { setEligiendo(null); onEmpezar('cero', prod, sec); }}>
+                <div className="text-sm font-semibold text-slate-900">Diseñar desde cero</div>
+                <div className="text-xs text-slate-500">Eliges la forma y las medidas del espacio y la app modula.</div>
+              </button>
+              <button className={opcion} onClick={() => { setEligiendo(null); onEmpezar('boceto', prod, sec); }}>
+                <div className="text-sm font-semibold text-slate-900">Desde un boceto</div>
+                <div className="text-xs text-slate-500">Subes la foto de tu boceto y la app lee las medidas.</div>
+              </button>
+              <div className="flex items-center justify-between pt-1">
+                <button className="text-xs font-medium text-slate-500 hover:text-slate-800" onClick={() => { setEligiendo(null); onAbrir(sec, eligiendo.datos, prod); }}>Abrir como está</button>
+                <button className="text-xs font-medium text-slate-500 hover:text-slate-800" onClick={() => setEligiendo(null)}>Cancelar</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {msg.error && <div className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{msg.error}</div>}
       {msg.ok && <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">{msg.ok}</div>}
 
@@ -179,14 +211,25 @@ export const Proyectos: React.FC<{
                 setNuevoProd({ nombre: '', ubicacion: '', cantidad: 1 }); setDisenos(await listarDisenos(proyecto.id)); await cargar();
                 setMsg({ ok: `Se agregó ${nombre} (${SECTIONS[seccion].name}) × ${nuevoProd.cantidad}. Cuando el diseño esté listo, pulsa "Aprobar diseño" en Diseño 3D para crear sus documentos.` });
               }); }}>
-              <div className="col-span-2 md:col-span-4 text-xs font-semibold text-indigo-600">Agregar el diseño abierto: {SECTIONS[seccion].name}</div>
+              <div className="col-span-2 md:col-span-4 text-xs font-semibold text-indigo-600">Agregar un producto al proyecto: {SECTIONS[seccion].name}</div>
               <label className="block"><span className="text-xs font-medium text-slate-600 block mb-1">Nombre</span>
                 <input value={nuevoProd.nombre} onChange={e => setNuevoProd(x => ({ ...x, nombre: e.target.value }))} placeholder={SECTIONS[seccion].name} className={campo} /></label>
               <label className="block"><span className="text-xs font-medium text-slate-600 block mb-1">Dónde va</span>
                 <input value={nuevoProd.ubicacion} onChange={e => setNuevoProd(x => ({ ...x, ubicacion: e.target.value }))} placeholder="Alcoba principal, apto 301…" className={campo} /></label>
               <label className="block"><span className="text-xs font-medium text-slate-600 block mb-1">Cantidad</span>
                 <input type="number" min={1} max={999} value={nuevoProd.cantidad} onChange={e => setNuevoProd(x => ({ ...x, cantidad: Math.max(1, Math.min(999, parseInt(e.target.value, 10) || 1)) }))} className={campo} /></label>
-              <button className="rounded-xl px-4 py-2 text-sm font-medium bg-slate-900 hover:bg-slate-800 text-white transition-colors">Agregar</button>
+              <div className="col-span-2 md:col-span-4 flex flex-wrap gap-2 pt-1">
+                {/* el producto nuevo parte en blanco: no copia nada del diseño que estaba abierto */}
+                {([['cero', 'Diseñar desde cero'], ['boceto', 'Desde un boceto']] as const).map(([modo, t], i) => (
+                  <button key={modo} type="button" onClick={() => intentar(async () => {
+                    const nombre = nuevoProd.nombre.trim() || SECTIONS[seccion].name;
+                    const d = await guardarDiseno(proyecto.id, seccion, nombre, disenoVacio(seccion), undefined, { cantidad: nuevoProd.cantidad, ubicacion: nuevoProd.ubicacion.trim() });
+                    setNuevoProd({ nombre: '', ubicacion: '', cantidad: 1 }); setDisenos(await listarDisenos(proyecto.id)); await cargar();
+                    onEmpezar(modo, { id: d.id, nombre, proyectoId: proyecto.id, cliente: proyecto.cliente }, seccion);
+                  })} className={`rounded-xl px-4 py-2 text-sm font-medium transition-colors ${i === 0 ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-slate-50 border border-slate-200 text-slate-800'}`}>{t}</button>
+                ))}
+                {hayDisenoAbierto && <button className="rounded-xl px-4 py-2 text-sm font-medium bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 transition-colors" title="Copia el diseño que tienes abierto ahora en la app">Usar el diseño abierto</button>}
+              </div>
             </form>
 
             {disenos.length === 0 && <div className="text-xs text-slate-400">Este proyecto aún no tiene productos. Arma uno en Diseño 3D (o en Boceto) y agrégalo aquí.</div>}
@@ -209,7 +252,12 @@ export const Proyectos: React.FC<{
                         <button onClick={() => cambiarCant(d, (d.cantidad ?? 1) + 1)} className="px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50">+</button>
                       </div>
                       <button onClick={() => { setVerDocs(v => (v === d.id ? null : d.id)); if (verDocs !== d.id) intentar(() => cargarDocs(d.id)); }} className={`rounded-xl px-3 py-1.5 text-xs font-medium border transition-colors ${verDocs === d.id ? 'border-indigo-200 text-indigo-600 bg-indigo-50' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'}`}>Documentos</button>
-                      <button onClick={() => onAbrir(d.seccion as SectionId, d.datos, { id: d.id, nombre: d.nombre, proyectoId: proyecto.id, cliente: proyecto.cliente, aprobado: !!d.aprobado_at })} className="rounded-xl px-3 py-1.5 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white transition-colors">Abrir</button>
+                      <button onClick={() => {
+                        // un producto de cocina sin módulos: se pregunta cómo empezar (de cero o desde un boceto) en vez de abrir una pantalla vacía
+                        const mods = (d.datos as { modules?: unknown[] } | null)?.modules;
+                        if (d.seccion === 'cocinas' && Array.isArray(mods) && mods.length === 0) { setEligiendo(d); return; }
+                        onAbrir(d.seccion as SectionId, d.datos, { id: d.id, nombre: d.nombre, proyectoId: proyecto.id, cliente: proyecto.cliente, aprobado: !!d.aprobado_at });
+                      }} className="rounded-xl px-3 py-1.5 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white transition-colors">Abrir</button>
                       <button onClick={() => { pedir(`¿Reemplazar el diseño de "${d.nombre}" con el que está abierto (${SECTIONS[seccion].name})? La cantidad y la ubicación se conservan.`, () => intentar(async () => { await guardarDiseno(proyecto.id, seccion, d.nombre, diseñoActual(), d.id); onProductoActivo({ id: d.id, nombre: d.nombre, proyectoId: proyecto.id, cliente: proyecto.cliente }); setDisenos(await listarDisenos(proyecto.id)); setMsg({ ok: `Se actualizó "${d.nombre}". Queda sin aprobar: apruébalo en Diseño 3D para rehacer sus documentos.` }); })); }} className="rounded-xl px-3 py-1.5 text-xs font-medium bg-white hover:bg-slate-50 border border-slate-200 text-slate-700">Reemplazar</button>
                       <button onClick={() => { pedir(`¿Quitar "${d.nombre}" del proyecto con sus documentos? No se puede deshacer.`, () => intentar(async () => { for (const doc of await listarDocumentos(d.id)) await borrarDocumento(doc); await borrarDiseno(d.id); setDisenos(await listarDisenos(proyecto.id)); })); }} className="text-xs font-medium text-rose-600 hover:text-rose-700 px-1">Quitar</button>
                       {verDocs === d.id && (

@@ -407,10 +407,11 @@ export const Inicio: React.FC<{
   onAbrirCategoria: (id: SectionId) => void;
   onFase: (f: Fase) => void;
   onCrearDesdeCero: () => void;
+  onNuevoBoceto?: () => void; // empezar un boceto nuevo (el boceto anterior se borra); sin esto solo se abre la pantalla de Boceto
   onIrProyectos: () => void;
   onAbrirProyecto: (seccion: SectionId, datos: unknown, producto: ProductoActivo) => void;
   avance: Avance;
-}> = ({ section, correoSesion, onAbrirCategoria, onFase, onCrearDesdeCero, onIrProyectos, onAbrirProyecto, avance }) => {
+}> = ({ section, correoSesion, onAbrirCategoria, onFase, onCrearDesdeCero, onNuevoBoceto, onIrProyectos, onAbrirProyecto, avance }) => {
   const [sesion, setSesion] = useState<boolean>(!!correoSesion);
   const [nombreUsuario, setNombreUsuario] = useState<string | null>(null);
   const [totalProyectos, setTotalProyectos] = useState<number>(0);
@@ -562,7 +563,7 @@ export const Inicio: React.FC<{
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            onClick={() => onFase('bosquejo')}
+            onClick={() => (onNuevoBoceto ? onNuevoBoceto() : onFase('bosquejo'))}
             className="inline-flex items-center gap-3 px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-left shadow-sm transition-all"
           >
             <Pencil size={17} className="text-slate-200 shrink-0" />

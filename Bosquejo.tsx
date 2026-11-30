@@ -477,14 +477,37 @@ const OPC_DIBUJO: [Pistas['dibujo'], string][] = [['auto', 'Que la app lo decida
 const OPC_UNIDADES: [Pistas['unidades'], string][] = [['auto', 'Que la app lo decida'], ['cm', 'Centímetros'], ['mm', 'Milímetros'], ['m', 'Metros']];
 
 export interface EvidenciasBoceto { fotos: string[]; notas: string }
+
+/**
+ * El boceto (fotos, lectura, notas y lo corregido a mano) se guarda en el navegador para que siga en su lugar al cambiar de paso o al refrescar.
+ * Solo se borra al empezar un diseño nuevo (borrarBosquejoGuardado).
+ */
+const CLAVE_BOSQUEJO = 'modully-bosquejo-v1', CLAVE_BOSQUEJO_HAY = 'modully-bosquejo-hay';
+let bosquejoDescartado = false; // tras borrar, el que se está cerrando no vuelve a guardar lo viejo
+export const borrarBosquejoGuardado = () => { bosquejoDescartado = true; try { localStorage.removeItem(CLAVE_BOSQUEJO); localStorage.removeItem(CLAVE_BOSQUEJO_HAY); } catch { /* sin almacenamiento */ } };
+export const hayBosquejoGuardado = (): boolean => { try { return localStorage.getItem(CLAVE_BOSQUEJO_HAY) === '1'; } catch { return false; } };
+const leerBosquejoGuardado = (): any => { try { const r = localStorage.getItem(CLAVE_BOSQUEJO); return r ? JSON.parse(r) : null; } catch { return null; } };
+
 export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo, foto?: string, evidencias?: EvidenciasBoceto) => void }> = ({ actual, onCrear }) => {
-  const [fotos, setFotos] = useState<{ vista: string; ia: string }[]>([]);
-  const [pistas, setPistas] = useState<Pistas>(PISTAS_AUTO);
-  const [limpiar, setLimpiar] = useState(true);
+  const [g0] = useState(leerBosquejoGuardado);
+  const [fotos, setFotos] = useState<{ vista: string; ia: string }[]>(() => (Array.isArray(g0?.fotos) ? g0.fotos : []));
+  const [pistas, setPistas] = useState<Pistas>(() => g0?.pistas ?? PISTAS_AUTO);
+  const [limpiar, setLimpiar] = useState(() => g0?.limpiar ?? true);
   const [ajustesAbiertos, setAjustesAbiertos] = useState(false);
-  const [lectura, setLectura] = useState<{ estado: 'nada' | 'leyendo' | 'lista' | 'error'; r?: LecturaBoceto; error?: string }>({ estado: 'nada' });
-  const [datos, setDatos] = useState<DatosBosquejo[]>([]);
-  const [editados, setEditados] = useState<Record<number, string[]>>({}); // datos de la lista que el carpintero corrigió a mano, por mueble
+  const [lectura, setLectura] = useState<{ estado: 'nada' | 'leyendo' | 'lista' | 'error'; r?: LecturaBoceto; error?: string }>(() => (g0?.lectura?.estado === 'lista' ? g0.lectura : { estado: 'nada' }));
+  const [datos, setDatos] = useState<DatosBosquejo[]>(() => (Array.isArray(g0?.datos) ? g0.datos : []));
+  const [editados, setEditados] = useState<Record<number, string[]>>(() => g0?.editados ?? {}); // datos de la lista que el carpintero corrigió a mano, por mueble
+  const ultimo = React.useRef<any>(null);
+  ultimo.current = { fotos, pistas, limpiar, lectura: lectura.estado === 'lista' ? lectura : { estado: 'nada' }, datos, editados };
+  const guardarYa = () => {
+    if (bosquejoDescartado) return;
+    const s = ultimo.current;
+    if (!s.fotos.length && !s.datos.length) { try { localStorage.removeItem(CLAVE_BOSQUEJO); localStorage.removeItem(CLAVE_BOSQUEJO_HAY); } catch { /* nada */ } return; }
+    try { localStorage.setItem(CLAVE_BOSQUEJO, JSON.stringify(s)); localStorage.setItem(CLAVE_BOSQUEJO_HAY, '1'); }
+    catch { try { localStorage.setItem(CLAVE_BOSQUEJO, JSON.stringify({ ...s, fotos: [] })); localStorage.setItem(CLAVE_BOSQUEJO_HAY, '1'); } catch { /* sin espacio: queda solo en esta sesión */ } } // sin espacio para las fotos: se guarda la lectura
+  };
+  React.useEffect(() => { bosquejoDescartado = false; return () => guardarYa(); }, []); // al salir de la pantalla se guarda lo último
+  React.useEffect(() => { const t = setTimeout(guardarYa, 500); return () => clearTimeout(t); }, [fotos, pistas, limpiar, lectura, datos, editados]);
   const [editarCard, setEditarCard] = useState<number | null>(null);
   const [corrigiendo, setCorrigiendo] = useState<number | null>(null);
   const [verGuia, setVerGuia] = useState(false); // normas y ejemplos del boceto: contraídos, al final de la página
