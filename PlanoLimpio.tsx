@@ -87,9 +87,12 @@ export const PlanoLimpio: React.FC<{ boxes: Box[]; modules: KitchenModule[]; onC
                     const cx = X(m.along(b)) + m.ancho(b) / 2, cy = Y(b.z + b.sz / 2);
                     return (
                       <g key={b.id} onClick={() => setSel(on ? null : b.moduleId!)} onDoubleClick={() => {
-                        // doble clic: los bajos (MB) pasan a cajones (y de nuevo a puertas) y los aéreos (MA) a puertas horizontales (y de nuevo a verticales)
-                        if (!mod || !onCambiar || mod.isHood || mod.isFridgeCabinet) return;
-                        if (mod.type === 'LOWER') {
+                        // doble clic: los bajos (MB) pasan a cajones (y de nuevo a puertas), los aéreos (MA) a puertas horizontales (y de nuevo a verticales)
+                        // y el mueble de la campana también cambia entre puertas verticales y horizontales (conserva sus reglas de campana)
+                        if (!mod || !onCambiar || mod.isFridgeCabinet) return;
+                        if (mod.isHood) {
+                          onCambiar(mod.uniqueId, { detailed: true, frontsLayout: mod.frontsLayout === 'hood-h' ? 'hood' : 'hood-h', configType: 'doors', drawerCount: 0 });
+                        } else if (mod.type === 'LOWER') {
                           const aCajones = mod.frontsLayout !== 'drawers';
                           onCambiar(mod.uniqueId, { detailed: true, frontsLayout: aCajones ? 'drawers' : mod.width <= 450 ? 'door1' : 'door2', configType: aCajones ? 'drawers' : 'doors', drawerCount: aCajones ? 3 : 0 });
                         } else if (mod.type === 'UPPER') {
