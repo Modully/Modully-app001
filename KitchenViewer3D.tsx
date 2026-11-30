@@ -1327,7 +1327,7 @@ const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0,
                   <Line points={[[sx, -hh, z], [sx, hh, z]]} color="#111827" lineWidth={1} />
                   <Line points={[[sx - 0.018, -hh - 0.018, z], [sx + 0.018, -hh + 0.018, z]]} color="#111827" lineWidth={1.5} />
                   <Line points={[[sx - 0.018, hh - 0.018, z], [sx + 0.018, hh + 0.018, z]]} color="#111827" lineWidth={1.5} />
-                  <Html position={[sx, -hh * 0.6, z]} center zIndexRange={[100, 0]} style={{ pointerEvents: 'none' }} {...(viewMode === 'isometric' || viewMode === '3d' ? { transform: true, distanceFactor: 3 } : {})}>
+                  <Html position={[sx, -hh * 0.6, z]} center zIndexRange={[100, 0]} style={{ pointerEvents: 'none' }}>
                     <div data-overlay>
                       <DimLabel
                         text={String(Math.round(module.height))}
@@ -1365,7 +1365,7 @@ const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0,
                 </>
               );
             })()}
-            {!isL && <Html position={labelPos} center zIndexRange={[100, 0]} style={{ pointerEvents: 'none' }} {...(viewMode === 'isometric' || viewMode === '3d' ? { transform: true, distanceFactor: 3 } : {})}>
+            {!isL && <Html position={labelPos} center zIndexRange={[100, 0]} style={{ pointerEvents: 'none' }}>
               {/* Clic para escribir el largo: el módulo se amplía hacia los dos lados y arrastra a sus vecinos */}
               <div data-overlay>
                 <DimLabel
