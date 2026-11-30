@@ -2,7 +2,7 @@
 
 Cómo calcula Modully lo que nos cuesta cada pieza, módulo y mueble, y cómo arma la cotización para el cliente.
 
-> Última actualización: 2026-11-18. Código: [costos.ts](costos.ts) (cálculo), [Precios.tsx](Precios.tsx) (pestaña Precios), [cotizacion.ts](cotizacion.ts) (documento).
+> Última actualización: 2026-11-29 (cubiertero y herrajes que acomodan la modulación). Código: [costos.ts](costos.ts) (cálculo), [Precios.tsx](Precios.tsx) (pestaña Precios), [cotizacion.ts](cotizacion.ts) (documento).
 
 ## De dónde viene
 
@@ -81,7 +81,7 @@ Lo que el Excel no traía queda en 0 y resaltado en amarillo: lámina de color 1
    - **Frente de cajón:** 1 par de correderas, full extensión u oculta según lo elegido en Configuración de módulos.
    - **Manija:** solo donde no hay gola ni pestaña. Los bajos abren con la gola y los aéreos con la pestaña de la puerta. Con aéreos "al ras" (sin pestaña) cada puerta del aéreo lleva una manija.
    - **Zócalo en aluminio:** perfil por metro y 4 patas plásticas por cada mueble base (la tira de melamina del zócalo deja de salir en el listado).
-   - **Platillero, condimentero, basurera y esquina mágica:** 1 de cada uno si la casilla está marcada; van una vez, en el grupo "Zócalo, rellenos y mesón".
+   - **Platillero, condimentero, basurera, cubiertero y esquina mágica:** 1 de cada uno si la casilla está marcada; van una vez, en el grupo "Zócalo, rellenos y mesón". Desde 2026-11-29 estas casillas también acomodan la modulación (condimentero de 150 mm junto a la estufa, basurera de 450 mm junto a la poceta, cubiertero en un bajo de cajones y platillero en el aéreo sobre la poceta; ver `CONTEXTO_PROYECTO.md`). El **cubiertero** sale en el listado de herrajes pero aún no tiene precio en "Mis costos" (no hay clave de costo para él; cuesta $0 hasta que se agregue).
    - **Entrepaño:** 4 soportes.
    - **Tubo de closet y perfil gola de aluminio:** por metro.
 4. **Mesón.** Metros lineales de la losa más las cascadas (su alto) × precio por metro.

@@ -1,3 +1,5 @@
+> **Documento histórico (Fase 1 en Fusion 360).** El estado actual de la app web y sus reglas está en [CONTEXTO_PROYECTO.md](CONTEXTO_PROYECTO.md); si algo de aquí lo contradice, manda ese.
+
 # 🚀 GUÍA COMPLETA: Sistema Parametrizado de Cocinas en Fusion 360
 
 ## 📋 DOCUMENTO MAESTRO - REGLAS APROBADAS

@@ -1,20 +1,34 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Modully
 
-# Run and deploy your AI Studio app
+Configurador web de muebles para carpintería (cocinas, closets, walking closets, baños, centros de entretenimiento y puertas). Se diseña en minutos sin modelar y salen el despiece, las láminas, los planos, el render, el costeo y la cotización. Empezó como automatización en Autodesk Fusion, que sigue como salida opcional.
 
-This contains everything you need to run your app locally.
+Publicada en https://modully001.vercel.app (cada push a `main` del remoto `modully` se publica sola en 1–2 minutos).
 
-View your app in AI Studio: https://ai.studio/apps/drive/1NoEJJGGBNckKZyhGQjeVQh3MiNnemhbK
+## Ejecutar en local
 
-## Run Locally
+**Requisitos:** Node.js.
 
-**Prerequisites:**  Node.js
+1. Instalar dependencias: `npm install`
+2. Crear `.env.local` en la raíz con:
+   - `VITE_SUPABASE_URL` y `VITE_SUPABASE_KEY`: cuentas, proyectos, biblioteca y documentos (Supabase, proyecto *Modully*).
+   - `GEMINI_API_KEY` (o `VITE_GEMINI_API_KEY`): foto con IA y lectura del boceto. Si falta, la app usa la función `gemini` de Supabase, que guarda la clave en el servidor (en Vercel no va la clave de Gemini).
+3. Levantar la app: `npm run dev` y abrir http://localhost:3000
 
+Para revisar tipos: `npx tsc --noEmit`. Para compilar: `npm run build`.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Repositorio
+
+- Remoto `modully` → `Modully/Modully-app001` (rama `main`): el que publica Vercel.
+- Remoto `origin` → `modullyapp-001/modullly-app`: se mantiene igual que el anterior.
+
+## Documentación
+
+| Archivo | Para qué sirve |
+|---|---|
+| [CONTEXTO_PROYECTO.md](CONTEXTO_PROYECTO.md) | Reglas, decisiones y estado del proyecto, por fecha (lo más reciente va al final). Manda sobre cualquier versión anterior. |
+| [FLUJO_DE_TRABAJO.md](FLUJO_DE_TRABAJO.md) | Cómo trabajamos: ciclo de cada petición, commits y push, verificación. |
+| [COSTEO_Y_COTIZACION.md](COSTEO_Y_COTIZACION.md) | Cómo se calcula el costo de cada pieza y módulo y cómo se arma la cotización. |
+| [REGLAS_CLOSET.md](REGLAS_CLOSET.md) | Reglas de la sección Closets. |
+| [REGLAS_MODULOS_FIT.md](REGLAS_MODULOS_FIT.md) | Cubo a módulo con partes en Closet fit. |
+| [RESUMEN_CAMBIOS_UI_RENDER.md](RESUMEN_CAMBIOS_UI_RENDER.md) | Rediseño de la interfaz, el render 3D y la foto con IA. |
+| `fusion360-carpentry.md`, `generador_modulos_fusion_fase1.md`, `INSTRUCCIONES_EJECUTAR_FASE1.md` | Fase 1 en Fusion 360 (histórico). |

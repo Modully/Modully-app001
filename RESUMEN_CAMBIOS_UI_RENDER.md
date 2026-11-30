@@ -85,3 +85,16 @@ Alcance: Rediseño visual completo (estilo minimalista Linear / Apple / Figma) y
 
 - **TypeScript y compilación de producción (`npx tsc --noEmit` + `npm run build`)**: exitosos con código `0`.
 - **Pruebas visuales en navegador (`http://localhost:3000/`)**: todas las pantallas y ajustes 3D/Render verificados sin errores de consola ni WebGL. Al probar en vivo `Generar Foto Realista (IA)` con `GEMINI_API_KEY` de `.env.local`, la conexión llegó a la API de Gemini y mostró el aviso controlado de cuota `429` pendiente de facturación/cuota en Google AI Studio.
+
+---
+
+## 9. Actualización 2026-11-29 — Render con IA
+
+Cambios posteriores al rediseño, en `RenderVista.tsx` y `fotoIA.ts` (el detalle de reglas está en `CONTEXTO_PROYECTO.md`):
+
+- **Poceta y grifería obligatorias** en la foto con IA, junto con estufa, campana y nevera si el diseño las tiene.
+- **Más cosas para tu render:** hasta 6 imágenes de referencia (nevera, horno, estufa, campana, poceta y grifería, ventana u otro) con su tipo y una nota; sirven para el aspecto de cada elemento.
+- **Abrir puertas / Cerrar puertas:** botón junto a "Acabado realista"; el render y la foto con IA salen con puertas y cajones abiertos (solo en módulos ya convertidos).
+- **Escala y cotas:** a la IA se le envían las medidas del modelado y se le pide cruzarlas con las cotas de la foto del espacio, sin dibujar números.
+- **Guardado en el proyecto:** con un producto abierto, la foto con IA, la foto del espacio y las referencias se suben solas; sin producto, la pantalla avisa que no se guardará sola.
+- Archivos: `fotoIA.ts` (`instruccionElementos`, `instruccionReferencias`, `instruccionAbiertas`, `instruccionMedidas`), `RenderVista.tsx`, `KitchenViewer3D.tsx` (`Aperturable` exportado), `Proyectos.tsx` (tipos de documento nuevos).
