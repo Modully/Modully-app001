@@ -24,7 +24,7 @@ import { listaDePiezas, exportarListadoDeCorte, bordesDeCanto, archivoListadoDeC
 import { Optimizador } from './PanelLaminas';
 import { PlanosEnsamble } from './PlanosEnsamble';
 import { RenderVista } from './RenderVista';
-import { Bosquejo, borrarBosquejoGuardado, hayBosquejoGuardado, DatosBosquejo, EvidenciasBoceto, tramoModulos, anchosFila, anchoComun, estrategiaPorAncho, HOLGURA_MURO } from './Bosquejo';
+import { Bosquejo, borrarBosquejoGuardado, hayBosquejoGuardado, MIN_ESTUFA_POCETA, DatosBosquejo, EvidenciasBoceto, tramoModulos, anchosFila, anchoComun, estrategiaPorAncho, HOLGURA_MURO } from './Bosquejo';
 import { Inicio } from './Inicio';
 import { EsquemaModulos, EsquemaCorredera, Foco } from './EsquemaModulos';
 import { VistaLateral, TramoAltura } from './VistaLateral';
@@ -1898,8 +1898,32 @@ export default function App() {
         }
       };
 
-      fillTier('lower'); 
-      if (cfg.hasUpper) fillTier('upper');
+      // Los módulos van siempre unidos: un hueco de menos de 150 mm entre dos módulos del mismo nivel no es espacio útil y lo absorbe un vecino
+      // (primero uno normal, luego el mueble de la poceta, que puede medir de 600 a 900, y por último el de la estufa). Los módulos fijos
+      // (nevera, campana, horno) no se tocan. Los bajos se cierran antes de armar los aéreos para que los aéreos sigan alineados con ellos.
+      const cerrarHuecos = (tipo: 'LOWER' | 'UPPER') => {
+        const fila = () => newModules.filter(m => m.wall === currentWall && m.type === tipo && !m.islandId && !m.cornerArm).sort((a, b) => a.positionX - b.positionX);
+        const fijo = (m: KitchenModule) => !!m.isFridgeCabinet || !!m.isHood || !!m.muebleHorno || !!m.depthOffset;
+        const rango = (m: KitchenModule) => (m.isSinkCabinet ? 2 : m.isStoveCabinet ? 3 : fijo(m) ? 9 : 1); // 1 = módulo normal: el que mejor absorbe
+        for (let vuelta = 0; vuelta < 30; vuelta++) {
+          const f = fila();
+          let cambio = false;
+          for (let k = 0; k < f.length - 1 && !cambio; k++) {
+            const a = f[k], b = f[k + 1];
+            const g = Math.round(b.positionX - (a.positionX + a.width));
+            if (g <= 1 || g >= 150) continue;
+            const sirve = [a, b].filter(m => rango(m) < 9 && (!m.isSinkCabinet || m.width + g <= 900)).sort((x, y) => rango(x) - rango(y))[0];
+            if (!sirve) continue;
+            if (sirve === a) a.width += g; else { b.positionX -= g; b.width += g; }
+            sirve.name = sirve.name.replace(/\d+\s?mm/, `${Math.round(sirve.width)}mm`);
+            cambio = true;
+          }
+          if (!cambio) break;
+        }
+      };
+      fillTier('lower');
+      cerrarHuecos('LOWER');
+      if (cfg.hasUpper) { fillTier('upper'); cerrarHuecos('UPPER'); }
 
       // Cubre-columna: el espacio de enfrente de la columna (entre ella y el frente de los módulos) se cubre con un módulo del ancho de la
       // columna y del fondo que sobra (fondo del módulo - profundidad de la columna), en bajos y en aéreos
@@ -2267,6 +2291,15 @@ export default function App() {
     if (cruces.length > 0) {
       window.alert('No se puede optimizar: el mueble de horno se cruza con otro equipo.\n\n• ' + cruces.join('\n• ') + '\n\nCambia su posición en Electrodomésticos → Ubicación en el muro y vuelve a optimizar.');
       return;
+    }
+    // Regla: la estufa no puede quedar a menos de 300 mm de la poceta (espacio libre entre los dos equipos, en el mismo muro)
+    const estufaA = appliances.find(a => a.type === 'stove' && a.active && a.wall !== 'Island'), pocetaA = appliances.find(a => a.type === 'sink' && a.active && a.wall !== 'Island');
+    if (estufaA && pocetaA && estufaA.wall === pocetaA.wall) {
+      const libre = Math.max(pocetaA.distance - (estufaA.distance + estufaA.width), estufaA.distance - (pocetaA.distance + pocetaA.width));
+      if (libre < MIN_ESTUFA_POCETA) {
+        window.alert(`No se puede optimizar: la estufa queda a ${Math.max(0, Math.round(libre))} mm de la poceta y debe haber mínimo ${MIN_ESTUFA_POCETA} mm libres entre las dos.\n\nCambia su posición en Electrodomésticos → Ubicación en el muro y vuelve a optimizar.`);
+        return;
+      }
     }
     const conflicts = islandConflicts();
     if (conflicts.length > 0) {

@@ -147,6 +147,9 @@ function aDatos(q: ProductoLeido, actual: SectionId): DatosBosquejo {
   };
 }
 
+/** Espacio libre mínimo entre la estufa y la poceta (mm): regla del carpintero, vale en el boceto y en Electrodomésticos */
+export const MIN_ESTUFA_POCETA = 300;
+
 /** Dilatada contra el muro (regla del carpintero: hasta 2 cm de holgura, dilatada de 7 cm de canto al ras de los frentes) */
 export const HOLGURA_MURO = 20;
 
@@ -380,7 +383,22 @@ function avisosDe(d: DatosBosquejo): { texto: string; bloquea: boolean }[] {
       if (d.alto - d.neveraAlto - 60 < 250) out.push({ texto: `Sobre una nevera de ${fmt(d.neveraAlto)} mm quedan ${fmt(Math.max(0, d.alto - d.neveraAlto - 60))} mm para la sobrenevera: es muy poco.`, bloquea: false });
     }
   }
-  if (d.desague && d.gas && d.desague.muro === d.gas.muro && Math.abs(d.desague.dist - d.gas.dist) < 600) out.push({ texto: 'El desagüe y el gas están a menos de 600 mm: la poceta y la estufa no caben juntas.', bloquea: true });
+  // Regla: la estufa no puede quedar a menos de 300 mm de la poceta (espacio libre entre los dos equipos)
+  const hayHueco = (libre: number) => `La estufa queda a ${fmt(Math.max(0, Math.round(libre)))} mm de la poceta: debe haber mínimo ${MIN_ESTUFA_POCETA} mm libres entre las dos. Sepáralas.`;
+  if (d.desague && d.gas && d.desague.muro === d.gas.muro) {
+    const libre = Math.abs(d.desague.dist - d.gas.dist) - 600 / 2 - 395 / 2; // estufa de 600 y poceta de 395 como mínimo
+    if (libre < MIN_ESTUFA_POCETA) out.push({ texto: hayHueco(libre), bloquea: true });
+  } else if (d.bajos?.length) {
+    // con los módulos dibujados: lo que separa los dos módulos más lo que cada equipo deja dentro de su módulo (poceta de 395 centrada, estufa de 600)
+    const [t0, t1] = tramoModulos(d), ws = anchosFila(d.bajos, t1 - t0);
+    let x = t0;
+    const pos = d.bajos.map((m, i) => { const r = { x, w: ws[i], f: m.frente }; x += ws[i]; return r; });
+    const e = pos.find(p => p.f === 'estufa'), p = pos.find(q => q.f === 'poceta');
+    if (e && p) {
+      const libre = Math.max(p.x - (e.x + e.w), e.x - (p.x + p.w)) + Math.max(0, (p.w - 395) / 2) + Math.max(0, (e.w - 600) / 2);
+      if (libre < MIN_ESTUFA_POCETA) out.push({ texto: hayHueco(libre), bloquea: true });
+    }
+  }
   return out;
 }
 
