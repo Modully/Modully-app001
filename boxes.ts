@@ -84,6 +84,7 @@ export const HUECO_HORNO_CORTO = 460; // hueco del horno corto (nicho 560-568 ×
 export const CAJON_PANDO = 60;        // alto mínimo de la caja de un cajón pando (cubiertero)
 export const DECORATIVO_HORNO = 65;   // alto del frente decorativo sobre el hueco del horno (cubre la gola de arriba)
 export const FRONT_DRAWER_GAP = 30;   // espacio entre los dos frentes de un cajonero (mm)
+export const LUZ_PANDOS = 2;          // luz entre los frentes de los dos cajones pandos de un cajonero (mm)
 export const UPPER_DOOR_TAB = 10;     // pestaña que cuelga bajo el aéreo (agarre sin jaladera)
 export const HOOD_DOOR_GAP = 4;       // luz de seguridad de las puertas de la campana sobre su base
 export const HOOD_CUT = 85;           // el módulo campana es 85 mm más corto que los aéreos vecinos
@@ -673,12 +674,22 @@ export function buildBoxes(input: BuildBoxesInput): Box[] {
           piece('Gola superior vertical', inner, E, GOLA_WIDTH, E, E, H - GOLA_WIDTH);
         }
         if (mod.frontsLayout === 'drawers') {
-          // Cajonero: gola media y tres cajones reales (inferior, medio y cubiertero oculto)
+          // Cajonero: gola media y cajones reales. Tres tipos (se elige al cambiar de puertas a cajones):
+          //  · estándar: inferior (alto), medio (pando) y cubiertero oculto, detrás de dos frentes;
+          //  · dos altos: un cajón alto abajo y otro arriba, cada uno con su frente;
+          //  · pandos y alto: un cajón alto abajo de la gola media y dos pandos arriba, con 2 mm de luz entre los frentes de los pandos
           piece('Gola media horizontal', inner, GOLA_WIDTH, E, E, 0, 330);
           piece('Gola media vertical', inner, E, GOLA_WIDTH, E, E, 330 + E);
-          ([['Inferior', 35, 180, 0], ['Medio', 445, 100, 0], ['Cubiertero', 605, 70, 18]] as const).forEach(([nm, zb, hh, ov]) => cajon(nm, zb, hh, ov));
-          // el cubiertero oculto lleva su propio frente interior (plano del carpintero: 110 de alto, el ancho interno − 10, de 18, 4LR), detrás del frente grande
-          piece('Frente interior cubiertero', inner - 10, FRONT_THICKNESS, 110, E + 5, 0, 605 - 20);
+          const tipoCajon = mod.cajonTipo ?? 'estandar';
+          if (tipoCajon === 'dos-altos') {
+            ([['Alto inferior', 35, 180, 0], ['Alto superior', 445, 180, 0]] as const).forEach(([nm, zb, hh, ov]) => cajon(nm, zb, hh, ov));
+          } else if (tipoCajon === 'pandos-alto') {
+            ([['Alto', 35, 180, 0], ['Pando medio', 445, 100, 0], ['Pando superior', 605, 100, 0]] as const).forEach(([nm, zb, hh, ov]) => cajon(nm, zb, hh, ov));
+          } else {
+            ([['Inferior', 35, 180, 0], ['Medio', 445, 100, 0], ['Cubiertero', 605, 70, 18]] as const).forEach(([nm, zb, hh, ov]) => cajon(nm, zb, hh, ov));
+            // el cubiertero oculto lleva su propio frente interior (plano del carpintero: 110 de alto, el ancho interno − 10, de 18, 4LR), detrás del frente grande
+            piece('Frente interior cubiertero', inner - 10, FRONT_THICKNESS, 110, E + 5, 0, 605 - 20);
+          }
         } else if (W >= 450) {
           // regla del carpintero: en el bajo el entrepaño mide el fondo del lateral − 90 y va atrás, contra los amarres
           piece('Entrepaño', inner, D - 90, E, E, 90 - E, SHELF_Z);
@@ -774,8 +785,17 @@ export function buildBoxes(input: BuildBoxesInput): Box[] {
         const w = W / 2 - 1, h = mod.type === 'TALL' ? H - 20 : full;
         fronts.push({ name: 'Puerta izquierda', a0: G2, a1: G2 + w, z0: 0, h }, { name: 'Puerta derecha', a0: W / 2 + G2, a1: W / 2 + G2 + w, z0: 0, h });
       } else if (mod.frontsLayout === 'drawers') {
+        // Los frentes llegan al ras de las puertas vecinas (alto = `full`) y entre el de abajo y el de arriba queda el espacio de la gola media
         const h = (full - FRONT_DRAWER_GAP) / 2;
-        fronts.push({ name: 'Frente inferior', a0: G1, a1: W - G1, z0: 0, h }, { name: 'Frente superior', a0: G1, a1: W - G1, z0: h + FRONT_DRAWER_GAP, h });
+        if (mod.cajonTipo === 'pandos-alto') {
+          // arriba de la gola media van dos cajones pandos: 2 mm de luz entre la parte de abajo del superior y la de arriba del medio
+          const hp = (h - LUZ_PANDOS) / 2;
+          fronts.push({ name: 'Frente inferior', a0: G1, a1: W - G1, z0: 0, h },
+            { name: 'Frente superior medio', a0: G1, a1: W - G1, z0: h + FRONT_DRAWER_GAP, h: hp },
+            { name: 'Frente superior', a0: G1, a1: W - G1, z0: h + FRONT_DRAWER_GAP + hp + LUZ_PANDOS, h: hp });
+        } else {
+          fronts.push({ name: 'Frente inferior', a0: G1, a1: W - G1, z0: 0, h }, { name: 'Frente superior', a0: G1, a1: W - G1, z0: h + FRONT_DRAWER_GAP, h });
+        }
       } else if (mod.frontsLayout === 'upper-door1') {
         fronts.push({ name: 'Puerta', a0: G1, a1: W - G1, z0: -tabPuerta, h: H + tabPuerta });
       } else if (mod.frontsLayout === 'upper-door2-v') {

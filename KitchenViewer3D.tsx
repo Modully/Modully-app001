@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 
 RectAreaLightUniformsLib.init();
-import { IslandItem, KitchenModule, Appliance, ApplianceType, LayoutType, WallName, esEquipoTorre } from './types';
+import { IslandItem, KitchenModule, Appliance, ApplianceType, LayoutType, WallName, esEquipoTorre, CajonTipo } from './types';
 import type { CounterEdge, CounterExtras, closetDerived } from './boxes';
 import { closetSectionOf, closetCajoneroIndex, closetTorreIndex, fitRows, fitCells, fitInsets, fitBodyParts, doorOpening } from './boxes';
 import type { ClosetConfig, ClosetFit, FitBodyCfg } from './types';
@@ -998,7 +998,7 @@ interface Module3DProps {
   contextOpen?: boolean; // clic derecho: formulario del módulo (por ahora, si lleva puertas o cajones)
   onContext?: (id: string) => void;
   onCloseContext?: () => void;
-  onChooseFronts?: (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open') => void;
+  onChooseFronts?: (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open', cajonTipo?: CajonTipo) => void;
   onApplyMeasures?: (id: string, m: { width: number; depth: number; height: number }) => void;
   onSetTop?: (id: string, height: number, topGap: number) => void;
   tono?: string; // color parecido al elegido para este módulo (cubo sin convertir)
@@ -1443,17 +1443,7 @@ const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0,
         <Html position={[0, module.height / 2000 + 0.01, 0]} center occlude={false} style={{ pointerEvents: 'none', zIndex: 600 }}>
           <div data-overlay data-module-editor {...dragCtx.handle} className="relative z-[500] pointer-events-auto w-52 p-3 space-y-2 rounded-xl bg-white border border-slate-300 shadow-xl" style={{ ...dragCtx.handle.style, ...dragCtx.style }} onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
             <div className="text-[10px] font-black uppercase tracking-wide text-slate-500 truncate">{module.label ? `${module.label} · ` : ''}{Math.round(module.width)} mm</div>
-            <div className="text-[12px] font-black text-slate-800">{module.type === 'UPPER' ? '¿Puertas verticales, horizontales o abierto?' : '¿Puertas, cajones o abierto?'}</div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(module.type === 'UPPER' ? [['vertical', 'Verticales'], ['horizontal', 'Horizontales'], ['open', 'Abierto']] as const : [['doors', 'Puertas'], ['drawers', 'Cajones'], ['open', 'Abierto']] as const).map(([k, label]) => {
-                const horizontal = module.frontsLayout === 'upper-door2-h' || module.frontsLayout === 'hood-h';
-                const current = !module.detailed ? null : module.frontsLayout === 'open' ? 'open' : module.type === 'UPPER' ? (horizontal ? 'horizontal' : 'vertical') : (module.frontsLayout === 'drawers' ? 'drawers' : 'doors');
-                return (
-                  <button key={k} onClick={() => { onChooseFronts(module.uniqueId, k); onCloseContext(); }} className={`py-2 rounded-lg text-[11px] font-black border-2 transition-colors ${current === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-400'}`}>{label}</button>
-                );
-              })}
-            </div>
-            <button className="w-full py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black" onClick={onCloseContext}>Cerrar</button>
+            <MenuFrentes module={module} onChoose={(k, t) => onChooseFronts(module.uniqueId, k, t)} onClose={onCloseContext} />
           </div>
         </Html>
       )}
@@ -3177,13 +3167,52 @@ type SideConfig = {
   dilat: { left: boolean; right: boolean; thickness: number; depth: number; height?: number };
 };
 
+/** Tipos de cajonero que se ofrecen al cambiar un bajo de puertas a cajones */
+export const CAJONEROS: { k: CajonTipo; titulo: string; detalle: string }[] = [
+  { k: 'estandar', titulo: 'Alto, pando y cubiertero', detalle: 'Dos frentes: abajo el cajón alto; arriba el pando y el cubiertero oculto.' },
+  { k: 'dos-altos', titulo: 'Dos cajones altos', detalle: 'Uno arriba y otro abajo, al ras de las puertas vecinas, con la gola media entre los dos.' },
+  { k: 'pandos-alto', titulo: 'Dos pandos y un alto', detalle: 'Dos pandos sobre la gola media (2 mm de luz entre sus frentes) y un cajón alto abajo.' },
+];
+/** Pregunta qué tipo de cajonero lleva el módulo (aparece al elegir "Cajones") */
+const ElegirCajonero: React.FC<{ actual?: CajonTipo; onElegir: (t: CajonTipo) => void; onAtras: () => void }> = ({ actual, onElegir, onAtras }) => (
+  <div className="space-y-1.5">
+    <div className="text-[12px] font-black text-slate-800">¿Qué tipo de cajonero?</div>
+    {CAJONEROS.map(c => (
+      <button key={c.k} onClick={() => onElegir(c.k)} className={`w-full text-left rounded-lg border-2 px-2 py-1.5 transition-colors ${actual === c.k ? 'bg-indigo-50 border-indigo-500' : 'bg-white border-slate-200 hover:border-indigo-400'}`}>
+        <div className="text-[11px] font-black text-slate-900">{c.titulo}</div>
+        <div className="text-[10px] font-semibold text-slate-500 leading-tight">{c.detalle}</div>
+      </button>
+    ))}
+    <button className="w-full py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black" onClick={onAtras}>Volver</button>
+  </div>
+);
+/** Menú del clic derecho en un módulo: qué lleva el frente (con la pregunta del tipo de cajonero al elegir cajones) */
+const MenuFrentes: React.FC<{ module: KitchenModule; onChoose: (kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open', cajonTipo?: CajonTipo) => void; onClose: () => void }> = ({ module, onChoose, onClose }) => {
+  const [elegirCajon, setElegirCajon] = useState(false);
+  const horizontal = module.frontsLayout === 'upper-door2-h' || module.frontsLayout === 'hood-h';
+  const current = !module.detailed ? null : module.frontsLayout === 'open' ? 'open' : module.type === 'UPPER' ? (horizontal ? 'horizontal' : 'vertical') : (module.frontsLayout === 'drawers' ? 'drawers' : 'doors');
+  if (elegirCajon) return <ElegirCajonero actual={module.frontsLayout === 'drawers' ? (module.cajonTipo ?? 'estandar') : undefined} onElegir={t => { onChoose('drawers', t); onClose(); }} onAtras={() => setElegirCajon(false)} />;
+  return (
+    <>
+      <div className="text-[12px] font-black text-slate-800">{module.type === 'UPPER' ? '¿Puertas verticales, horizontales o abierto?' : '¿Puertas, cajones o abierto?'}</div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {(module.type === 'UPPER' ? [['vertical', 'Verticales'], ['horizontal', 'Horizontales'], ['open', 'Abierto']] as const : [['doors', 'Puertas'], ['drawers', 'Cajones'], ['open', 'Abierto']] as const).map(([k, label]) => (
+          <button key={k} onClick={() => { if (k === 'drawers') { setElegirCajon(true); return; } onChoose(k); onClose(); }} className={`py-2 rounded-lg text-[11px] font-black border-2 transition-colors ${current === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-400'}`}>{label}</button>
+        ))}
+      </div>
+      <button className="w-full py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black" onClick={onClose}>Cerrar</button>
+    </>
+  );
+};
+
 /** Doble clic en un módulo: se escriben las tres medidas (largo, ancho = fondo y alto) */
 const ModuleEditor: React.FC<{
   module: KitchenModule;
   onApply: (m: { width: number; depth: number; height: number; sides: SideConfig }) => void;
   onClose: () => void;
-  onChooseFronts?: (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open') => void;
+  onChooseFronts?: (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open', cajonTipo?: CajonTipo) => void;
 }> = ({ module, onApply, onClose, onChooseFronts }) => {
+  const [elegirCajon, setElegirCajon] = useState(false); // al pulsar Cajones se pregunta el tipo de cajonero
   const drag = useDragOffset();
   const [visto, setVisto] = useState({ left: !!module.vistoLeft, right: !!module.vistoRight, thickness: module.vistoThickness ?? 15 });
   const [dilat, setDilat] = useState({ left: !!module.dilatLeft, right: !!module.dilatRight, thickness: String(module.dilatThickness ?? 15), depth: String(module.dilatDepth ?? 70), height: String(module.dilatHeight ?? module.height) });
@@ -3233,12 +3262,17 @@ const ModuleEditor: React.FC<{
         const horizontal = module.frontsLayout === 'upper-door2-h' || module.frontsLayout === 'hood-h';
         const current = !module.detailed ? null : module.frontsLayout === 'open' ? 'open' : module.type === 'UPPER' ? (horizontal ? 'horizontal' : 'vertical') : (module.frontsLayout === 'drawers' ? 'drawers' : 'doors');
         const ops = module.type === 'UPPER' ? [['vertical', 'Verticales'], ['horizontal', 'Horizontales'], ['open', 'Abierto']] as const : [['doors', 'Puertas'], ['drawers', 'Cajones'], ['open', 'Abierto']] as const;
+        if (elegirCajon) return (
+          <div className="pt-1 border-t border-slate-200">
+            <ElegirCajonero actual={module.frontsLayout === 'drawers' ? (module.cajonTipo ?? 'estandar') : undefined} onElegir={t => { onChooseFronts(module.uniqueId, 'drawers', t); setElegirCajon(false); }} onAtras={() => setElegirCajon(false)} />
+          </div>
+        );
         return (
           <div className="pt-1 border-t border-slate-200 space-y-1">
             <div className="text-[10px] font-black uppercase tracking-wide text-slate-500">{module.type === 'UPPER' ? 'Puertas' : 'Frente'}</div>
             <div className="grid grid-cols-1 gap-1">
               {ops.map(([k, label]) => (
-                <button key={k} onClick={() => onChooseFronts(module.uniqueId, k)} className={`py-1 rounded-lg text-[11px] font-black border-2 ${current === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-400'}`}>{label}</button>
+                <button key={k} onClick={() => { if (k === 'drawers') { setElegirCajon(true); return; } onChooseFronts(module.uniqueId, k); }} className={`py-1 rounded-lg text-[11px] font-black border-2 ${current === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-400'}`}>{label}</button>
               ))}
             </div>
           </div>
@@ -3519,7 +3553,7 @@ interface KitchenViewer3DProps {
   onEditCounter?: (s: CounterSettings, counterId: string, extras: CounterExtras) => void;
   counterExtras?: Record<string, CounterExtras>;
   onSetModuleVistos?: (id: string, v: SideConfig) => void;
-  onSetModuleFronts?: (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open') => void;
+  onSetModuleFronts?: (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open', cajonTipo?: CajonTipo) => void;
   onSplitHorizontal?: (id: string) => void;
   onSplitDepth?: (id: string) => void;
   onExtendFace?: (id: string, face: FaceKey) => void;

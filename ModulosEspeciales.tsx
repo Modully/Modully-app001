@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { PreviaModulo } from './PreviaModulo';
+import type { CajonTipo } from './types';
 
 /**
  * Mis módulos: la biblioteca de módulos especiales del carpintero. Aquí se crea un módulo a su medida (nivel, ancho, alto, fondo,
@@ -13,6 +14,7 @@ export interface ModuloEspecial {
   id: string; nombre: string; nivel: NivelEspecial;
   ancho: number; alto: number; fondo: number;
   frente: FrenteEspecial; cajones: number; platero: boolean;
+  cajonTipo?: CajonTipo; // con frente de cajones: estándar (alto, pando y cubiertero), dos altos o dos pandos y un alto
   muebleHorno?: 'std' | 'cond-izq' | 'cond-der' | 'corto-izq' | 'corto-der' | 'corto-cajon' | 'corto-cubiertero'; // mueble de horno de la biblioteca: lleva su despiece propio (el alto es el del mueble base del diseño)
 }
 
@@ -39,8 +41,13 @@ const MUEBLES_INFERIORES: ModuloEspecial[] = [
   { id: 'bajo-1p-450', nombre: 'Bajo de 1 puerta (450)', nivel: 'LOWER', ancho: 450, alto: 800, fondo: 570, frente: 'puertas', cajones: 0, platero: false },
   { id: 'bajo-2p-600', nombre: 'Bajo de 2 puertas (600)', nivel: 'LOWER', ancho: 600, alto: 800, fondo: 570, frente: 'puertas', cajones: 0, platero: false },
   { id: 'bajo-2p-900', nombre: 'Bajo de 2 puertas (900)', nivel: 'LOWER', ancho: 900, alto: 800, fondo: 570, frente: 'puertas', cajones: 0, platero: false },
-  { id: 'cajonero-600', nombre: 'Cajonero (600)', nivel: 'LOWER', ancho: 600, alto: 800, fondo: 570, frente: 'cajones', cajones: 3, platero: false },
-  { id: 'cajonero-900', nombre: 'Cajonero (900)', nivel: 'LOWER', ancho: 900, alto: 800, fondo: 570, frente: 'cajones', cajones: 3, platero: false },
+  // Cajoneros: tres tipos (cada uno con su gola media; los frentes quedan al ras de las puertas vecinas)
+  { id: 'cajonero-600', nombre: 'Cajonero: alto, pando y cubiertero (600)', nivel: 'LOWER', ancho: 600, alto: 800, fondo: 570, frente: 'cajones', cajones: 3, platero: false, cajonTipo: 'estandar' },
+  { id: 'cajonero-900', nombre: 'Cajonero: alto, pando y cubiertero (900)', nivel: 'LOWER', ancho: 900, alto: 800, fondo: 570, frente: 'cajones', cajones: 3, platero: false, cajonTipo: 'estandar' },
+  { id: 'cajonero-dos-altos-600', nombre: 'Cajonero: dos cajones altos (600)', nivel: 'LOWER', ancho: 600, alto: 800, fondo: 570, frente: 'cajones', cajones: 2, platero: false, cajonTipo: 'dos-altos' },
+  { id: 'cajonero-dos-altos-900', nombre: 'Cajonero: dos cajones altos (900)', nivel: 'LOWER', ancho: 900, alto: 800, fondo: 570, frente: 'cajones', cajones: 2, platero: false, cajonTipo: 'dos-altos' },
+  { id: 'cajonero-pandos-alto-600', nombre: 'Cajonero: dos pandos y un alto (600)', nivel: 'LOWER', ancho: 600, alto: 800, fondo: 570, frente: 'cajones', cajones: 3, platero: false, cajonTipo: 'pandos-alto' },
+  { id: 'cajonero-pandos-alto-900', nombre: 'Cajonero: dos pandos y un alto (900)', nivel: 'LOWER', ancho: 900, alto: 800, fondo: 570, frente: 'cajones', cajones: 3, platero: false, cajonTipo: 'pandos-alto' },
   { id: 'bajo-abierto-600', nombre: 'Bajo abierto (600)', nivel: 'LOWER', ancho: 600, alto: 800, fondo: 570, frente: 'abierto', cajones: 0, platero: false },
 ];
 
@@ -90,14 +97,21 @@ const resumenModulo = (m: ModuloEspecial): string => {
     case 'corto-cubiertero': return `${med} · cajón (frente de 123), gola media, hueco del horno corto de 460 y cajón pando (cubiertero) arriba`;
     case 'corto-izq': case 'corto-der': return `${med} · hueco del horno corto de 375, dos cajones y condimentero al lado`;
   }
+  if (m.frente === 'cajones') return `${med} · ${CAJONES_DETALLE[m.cajonTipo ?? 'estandar']}`;
   return `${med} · ${FRENTES[m.frente].toLowerCase()}`;
 };
+const CAJONES_DETALLE: Record<CajonTipo, string> = {
+  estandar: 'dos frentes con la gola media: abajo el cajón alto, arriba el pando y el cubiertero oculto',
+  'dos-altos': 'dos cajones altos, uno arriba y otro abajo, con la gola media entre los frentes',
+  'pandos-alto': 'un cajón alto abajo y dos pandos sobre la gola media, con 2 mm de luz entre sus frentes',
+};
+const CAJONES_NOMBRE: Record<CajonTipo, string> = { estandar: 'Alto, pando y cubiertero', 'dos-altos': 'Dos cajones altos', 'pandos-alto': 'Dos pandos y un alto' };
 
 const nuevo = (): ModuloEspecial => ({ id: '', nombre: '', nivel: 'LOWER', ancho: 600, alto: 800, fondo: 570, frente: 'puertas', cajones: 3, platero: false });
 
 export const ModulosEspeciales: React.FC<{
   /** módulos del diseño abierto, para guardarlos como especiales */
-  delDiseno: { uniqueId: string; label?: string; name: string; type: string; width: number; height: number; depth: number; frontsLayout?: string; configType?: string; drawerCount?: number; hasPlateRack?: boolean }[];
+  delDiseno: { uniqueId: string; label?: string; name: string; type: string; width: number; height: number; depth: number; frontsLayout?: string; configType?: string; drawerCount?: number; hasPlateRack?: boolean; cajonTipo?: CajonTipo }[];
   onAgregar: (m: ModuloEspecial) => void;
 }> = ({ delDiseno, onAgregar }) => {
   const [pestana, setPestana] = useState<'cocina' | 'mios'>('cocina');
@@ -119,7 +133,7 @@ export const ModulosEspeciales: React.FC<{
   const desdeDiseno = (d: (typeof delDiseno)[number]) => {
     const frente: FrenteEspecial = d.frontsLayout === 'open' ? 'abierto' : d.frontsLayout === 'drawers' || d.configType === 'drawers' ? 'cajones' : 'puertas';
     const nivel: NivelEspecial = d.type === 'UPPER' ? 'UPPER' : d.type === 'TALL' ? 'TALL' : 'LOWER';
-    setF({ id: '', nombre: d.name, nivel, ancho: Math.round(d.width), alto: Math.round(d.height), fondo: Math.round(d.depth), frente, cajones: d.drawerCount || 3, platero: !!d.hasPlateRack });
+    setF({ id: '', nombre: d.name, nivel, ancho: Math.round(d.width), alto: Math.round(d.height), fondo: Math.round(d.depth), frente, cajones: d.drawerCount || 3, platero: !!d.hasPlateRack, ...(frente === 'cajones' ? { cajonTipo: d.cajonTipo ?? 'estandar' } : {}) });
     window.scrollTo?.({ top: 0 });
   };
 
@@ -191,6 +205,15 @@ export const ModulosEspeciales: React.FC<{
             {(Object.keys(FRENTES) as FrenteEspecial[]).map(k => <Chip key={k} on={f.frente === k} onClick={() => setF(x => ({ ...x, frente: k }))}>{FRENTES[k]}</Chip>)}
             {f.nivel === 'UPPER' && f.frente === 'puertas' && <Chip on={f.platero} onClick={() => setF(x => ({ ...x, platero: !x.platero }))}>Con platero</Chip>}
           </div>
+          {f.frente === 'cajones' && f.nivel === 'LOWER' && (
+            <div className="space-y-1.5 pt-1">
+              <div className="text-xs font-medium text-slate-600">¿Qué tipo de cajonero?</div>
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(CAJONES_NOMBRE) as CajonTipo[]).map(t => <Chip key={t} on={(f.cajonTipo ?? 'estandar') === t} onClick={() => setF(x => ({ ...x, cajonTipo: t, cajones: t === 'dos-altos' ? 2 : 3 }))}>{CAJONES_NOMBRE[t]}</Chip>)}
+              </div>
+              <div className="text-[11px] text-slate-500">{CAJONES_DETALLE[f.cajonTipo ?? 'estandar']}.</div>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap gap-2 pt-1">
           <button disabled={!valido} onClick={guardarForm} className="rounded-xl px-5 py-2.5 text-sm font-medium bg-slate-900 hover:bg-slate-800 text-white disabled:opacity-40 transition-colors">{editando ? 'Guardar cambios' : 'Guardar en biblioteca'}</button>
@@ -206,7 +229,7 @@ export const ModulosEspeciales: React.FC<{
           <div key={m.id} className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 flex flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold text-slate-900 truncate">{m.nombre}</div>
-              <div className="text-xs text-slate-500">{NIVELES[m.nivel].nombre} · {fmt(m.ancho)} × {fmt(m.alto)} × {fmt(m.fondo)} mm · {FRENTES[m.frente].toLowerCase()}{m.platero ? ' con platero' : ''}</div>
+              <div className="text-xs text-slate-500">{NIVELES[m.nivel].nombre} · {fmt(m.ancho)} × {fmt(m.alto)} × {fmt(m.fondo)} mm · {m.frente === 'cajones' ? `cajones: ${CAJONES_NOMBRE[m.cajonTipo ?? 'estandar'].toLowerCase()}` : FRENTES[m.frente].toLowerCase()}{m.platero ? ' con platero' : ''}</div>
             </div>
             <button onClick={() => onAgregar(m)} className="rounded-xl px-4 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white transition-colors">Agregar al diseño</button>
             <button onClick={() => { setF(m); window.scrollTo?.({ top: 0 }); }} className="rounded-xl px-3 py-2 text-xs font-medium bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 transition-colors">Editar</button>

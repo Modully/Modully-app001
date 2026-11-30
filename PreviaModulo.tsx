@@ -52,7 +52,12 @@ export function alzadoDe(m: ModuloEspecial): Alzado {
   // módulos sencillos: puertas, cajones o abierto
   if (m.frente === 'cajones') {
     const h = Math.round((full - GAP) / 2);
-    notas.push(`Dos frentes de ${h} con ${GAP} entre ellos (gola media)`);
+    if (m.cajonTipo === 'pandos-alto') {
+      const hp = Math.round((h - 2) / 2); // dos pandos sobre la gola media: 2 mm de luz entre sus frentes
+      notas.push(`Cajón alto de ${h} abajo · gola media de ${GAP} · dos pandos de ${hp} con 2 mm de luz`);
+      return { W, H, frentes: [f(G1, W - G1, 0, h, 'Frente alto'), f(G1, W - G1, h + GAP, hp, 'Frente pando medio'), f(G1, W - G1, h + GAP + hp + 2, hp, 'Frente pando superior')], notas };
+    }
+    notas.push(m.cajonTipo === 'dos-altos' ? `Dos cajones altos de ${h} con ${GAP} entre ellos (gola media), al ras de las puertas vecinas` : `Dos frentes de ${h} con ${GAP} entre ellos (gola media): abajo el alto; arriba el pando y el cubiertero oculto`);
     return { W, H, frentes: [f(G1, W - G1, 0, h, 'Frente inferior'), f(G1, W - G1, h + GAP, h, 'Frente superior')], notas };
   }
   if (m.frente === 'abierto') { notas.push('Abierto: sin puertas ni cajones'); return { W, H, frentes: [], notas }; }

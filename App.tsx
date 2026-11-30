@@ -45,7 +45,7 @@ import type { CounterExtras, Box as BoxData, AjustePieza } from './boxes';
 import { cajasDeDivisiones, grupoDe, type Division } from './divisiones';
 import { closetDerived } from './boxes';
 import { PuertaCfg, DEFAULT_PUERTA, conTapaluz } from './puertas';
-import type { IslandItem, ColumnItem, ClosetConfig } from './types';
+import type { IslandItem, ColumnItem, ClosetConfig, CajonTipo } from './types';
 import { DEFAULT_CLOSET, DEFAULT_FIT, DEFAULT_ARM, esEquipoTorre } from './types';
 import type { ClosetFit } from './types';
 import { SECTIONS, SECTION_ORDER, SectionId } from './sections';
@@ -1016,7 +1016,7 @@ export default function App() {
   };
 
   // Clic derecho en un módulo base: con puertas (una o dos, según el ancho) o con cajones (3 cajones reales); convierte ese módulo
-  const setModuleFronts = (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open') => {
+  const setModuleFronts = (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open', cajonTipo?: CajonTipo) => {
     setModules(prev => prev.map(m => {
       if (m.uniqueId !== id || m.cornerArm || m.muebleHorno) return m; // el mueble de horno lleva sus frentes fijos
       // abierto: sin puertas ni cajones; va todo en el material de la fachada
@@ -1027,7 +1027,11 @@ export default function App() {
         return { ...m, detailed: true, frontsLayout: layout as 'hood' | 'hood-h' | 'upper-door1' | 'upper-door2-v' | 'upper-door2-h', configType: 'doors' as const, drawerCount: 0 };
       }
       if (m.type !== 'LOWER') return m;
-      if (kind === 'drawers') return { ...m, detailed: true, frontsLayout: 'drawers' as const, configType: 'drawers' as const, drawerCount: 3 };
+      if (kind === 'drawers') {
+        // el tipo de cajonero se pregunta al elegir cajones: estándar (alto, pando y cubiertero), dos altos o dos pandos y un alto
+        const tipo = cajonTipo ?? m.cajonTipo ?? 'estandar';
+        return { ...m, detailed: true, frontsLayout: 'drawers' as const, configType: 'drawers' as const, drawerCount: tipo === 'dos-altos' ? 2 : 3, cajonTipo: tipo };
+      }
       return { ...m, detailed: true, frontsLayout: (m.width <= 450 ? 'door1' : 'door2') as 'door1' | 'door2', configType: 'doors' as const, drawerCount: 0 };
     }));
   };
@@ -2694,7 +2698,7 @@ export default function App() {
     return agregarABiblioteca({
       id: '', nombre: nombre.trim(), nivel: m.type === 'UPPER' ? 'UPPER' : m.type === 'TALL' ? 'TALL' : 'LOWER',
       ancho: Math.round(m.width), alto: Math.round(m.height), fondo: Math.round(m.depth), frente, cajones: m.drawerCount || 3, platero: !!m.hasPlateRack,
-      ...(m.muebleHorno ? { muebleHorno: m.muebleHorno } : {}),
+      ...(m.muebleHorno ? { muebleHorno: m.muebleHorno } : {}), ...(frente === 'cajones' ? { cajonTipo: m.cajonTipo ?? 'estandar' } : {}),
     });
   };
 
@@ -2714,6 +2718,7 @@ export default function App() {
       uniqueId: Math.random().toString(36).substr(2, 9), wall, positionX: currentWidth, quantity: 1, doorType: 'vertical',
       configType: e.frente === 'cajones' ? 'drawers' : 'doors', hasPlateRack: e.platero, drawerCount: e.frente === 'cajones' ? e.cajones : 0,
       heightLocked: true, detailed: true, frontsLayout, ...(e.muebleHorno ? { muebleHorno: e.muebleHorno } : {}),
+      ...(e.frente === 'cajones' && type === 'LOWER' && !e.muebleHorno ? { cajonTipo: e.cajonTipo ?? 'estandar', drawerCount: e.cajonTipo === 'dos-altos' ? 2 : 3 } : {}),
     };
     setModules(prev => [...prev, nuevo]);
     setActiveTab('design');

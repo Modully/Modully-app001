@@ -7,6 +7,8 @@ export type ApplianceType = 'fridge' | 'stove' | 'sink' | 'hood-under' | 'hood-i
 export const esEquipoTorre = (t: string) => t === 'oven' || t === 'oven-compact';
 export type UnitType = 'mm' | 'cm' | 'm';
 export type DoorType = 'vertical' | 'horizontal';
+/** Tipos de cajonero de un bajo: ver `KitchenModule.cajonTipo` */
+export type CajonTipo = 'estandar' | 'dos-altos' | 'pandos-alto';
 export type ConfigType = 'doors' | 'drawers' | 'u-drawer' | 'internal-drawer';
 
 export interface ModuleTemplate {
@@ -37,6 +39,11 @@ export interface KitchenModule extends ModuleTemplate {
   // cubiertero (cajón) cerca de la estufa y platillero (aéreo sobre la poceta; platilleroCm = su medida nominal, sin pasar del ancho del módulo − 40 mm)
   herraje?: 'condimentero' | 'basurera' | 'cubiertero' | 'platillero';
   platilleroCm?: number;
+  // Tipo de cajonero de un bajo con frente de cajones (se pregunta al cambiar de puertas a cajones):
+  //  · estandar: cajón alto, cajón pando y cajón cubiertero oculto (dos frentes);
+  //  · dos-altos: dos cajones altos, uno arriba y otro abajo, con los frentes al ras de las puertas vecinas y la gola media entre ellos;
+  //  · pandos-alto: dos cajones pandos arriba de la gola media (2 mm de luz entre sus frentes) y un cajón alto abajo
+  cajonTipo?: CajonTipo;
   // Vistos: pieza lateral (15 o 19 mm) que cierra el costado del módulo que queda sin muro. Izquierda/derecha se ven
   // desde el frente del módulo. La pieza queda dentro de la medida del módulo (el cuerpo se acorta ese espesor).
   depthOffset?: number; // distancia (mm) del muro a la cara trasera del módulo: módulos partidos en frente y fondo

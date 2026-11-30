@@ -469,3 +469,12 @@ Pendiente: las posiciones del cajonero (35, 445, 605), la gola media (330) y el 
 ### Interfaz
 - Los formularios de módulo (largo, ancho, alto, frente, visto y dilatada, y el de clic derecho) van **por encima** de las notas, botones y cotas de la escena (regla CSS con `:has` en `KitchenViewer3D.tsx`, porque el contenedor de `Html` no admite z-index).
 - Servidor local: `npm run dev` (puerto 3000). `.env.local` lleva `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY` y `GEMINI_API_KEY`.
+
+### Cajoneros: tres tipos (2026-11-29)
+- Al elegir **Cajones** en el formulario de un bajo (doble clic o clic derecho) se pregunta el tipo de cajonero (`cajonTipo` en `types.ts`, `ElegirCajonero` y `MenuFrentes` en `KitchenViewer3D.tsx`). Cada módulo con cajones lleva su tipo; si no hay uno, es el estándar.
+  1. **Alto, pando y cubiertero** (`estandar`, el de antes): dos frentes con la gola media entre ellos; abajo el cajón alto (180), arriba el pando (100) y el cubiertero oculto (70, con su frente interior).
+  2. **Dos cajones altos** (`dos-altos`): uno abajo y otro arriba (180 cada uno), con los frentes al ras de las puertas vecinas y los 30 mm de la gola media entre ellos.
+  3. **Dos pandos y un alto** (`pandos-alto`): un cajón alto abajo y dos pandos (100) sobre la gola media; los frentes de los pandos llevan **2 mm de luz** entre sí (`LUZ_PANDOS`, `boxes.ts`).
+- Los frentes miden lo mismo que las puertas vecinas (alto − 30 con mesón sin nariz) y se parten con `FRONT_DRAWER_GAP` (30) donde va la gola media; la gola superior queda arriba. Los cajones abren con su frente (`aperturasDeFrentes`).
+- **Biblioteca de módulos → Muebles inferiores:** los tres cajoneros en 600 y en 900 mm; en "Mis módulos", con frente de cajones, se elige el tipo (`ModuloEspecial.cajonTipo`). La vista previa (`PreviaModulo.tsx`) muestra los frentes de cada tipo.
+- Pendiente: el despiece de las golas y las medidas de los cajones se calculan para el bajo de 800 mm (la gola media a 330); con otros altos de bajo habría que derivarlas del alto del frente.
