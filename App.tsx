@@ -1715,8 +1715,8 @@ export default function App() {
               ...(fridge ? [{ distance: overFridgeX, width: overFridgeWidth }] : []),
               ...(hood ? [hoodLibre ? { distance: Math.max(0, hood.distance + hood.width / 2 - LIBRE_CAMPANA / 2), width: LIBRE_CAMPANA } : { distance: hood.distance, width: hood.width }] : []),
               ...columnObstacles,
-              // con platillero marcado hay aéreo sobre la poceta (ahí va el platillero): el espacio de la poceta ya no es obstáculo de los aéreos
-              ...(sink && !(cortesAltos && currentWall === 'A') && !acabados.herrajes.platillero ? [{ distance: sink.space ? sink.distance - (sink.space - sink.width) / 2 : sink.distance, width: sink.space ?? Math.max(600, sink.width) }] : []),
+              // el aéreo sobre la poceta ("Mueble Superior Poceta") ya se crea aparte: su espacio es obstáculo para no duplicarlo (el platillero se asigna a ese mismo aéreo)
+              ...(sink && !(cortesAltos && currentWall === 'A') ? [{ distance: sink.space ? sink.distance - (sink.space - sink.width) / 2 : sink.distance, width: sink.space ?? Math.max(600, sink.width) }] : []),
               ...currentAppliances.filter(a => a.active && a.wall === currentWall && (a.type === 'pantry')),
               ...specialModulesActiveForWall.map(m => ({ distance: m.positionX, width: m.width }))
             ];
@@ -5028,6 +5028,11 @@ export default function App() {
                                 ) : (
                                 <label className="flex flex-col gap-0.5 text-[9px] font-bold text-slate-400" title="Ancho del electrodoméstico (mm)">Ancho (mm)
                                   <input type="number" value={app.width} onFocus={e => e.currentTarget.select()} onChange={(e) => updateApplianceProp(app.type, 'width', parseInt(e.target.value) || 0)} className={numMini} /></label>
+                                )}
+                                {app.type === 'sink' && (
+                                  <label className="flex flex-col gap-0.5 text-[9px] font-bold text-slate-400" title="El mueble de la poceta mide de 600 a 900 mm, de 5 en 5. La poceta queda centrada en él. Vuelve a optimizar para aplicarlo.">Mueble (600 a 900)
+                                    <DeferredNumber operaciones value={app.space ?? Math.max(600, app.width)} className={numMini}
+                                      onCommit={n => updateApplianceProp('sink', 'space', Math.min(900, Math.max(600, Math.round(n / 5) * 5)))} /></label>
                                 )}
                                 {app.type === 'fridge' && (
                                   <label className="flex flex-col gap-0.5 text-[9px] font-bold text-slate-400" title="Altura de la nevera (mm): define el espacio del mueble sobre ella">Alto (mm)

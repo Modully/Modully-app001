@@ -1440,8 +1440,8 @@ const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0,
 
       {/* Clic derecho: formulario del módulo. Por ahora pregunta si lleva puertas o cajones (solo módulos base) */}
       {contextOpen && onChooseFronts && onCloseContext && (module.type === 'LOWER' || module.type === 'UPPER') && !module.cornerArm && (
-        <Html position={[0, module.height / 2000 + 0.01, 0]} center zIndexRange={[210, 0]} occlude={false} style={{ pointerEvents: 'none' }}>
-          <div data-overlay data-module-editor {...dragCtx.handle} className="pointer-events-auto w-52 p-3 space-y-2 rounded-xl bg-white border border-slate-300 shadow-xl" style={{ ...dragCtx.handle.style, ...dragCtx.style }} onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+        <Html position={[0, module.height / 2000 + 0.01, 0]} center occlude={false} style={{ pointerEvents: 'none', zIndex: 600 }}>
+          <div data-overlay data-module-editor {...dragCtx.handle} className="relative z-[500] pointer-events-auto w-52 p-3 space-y-2 rounded-xl bg-white border border-slate-300 shadow-xl" style={{ ...dragCtx.handle.style, ...dragCtx.style }} onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
             <div className="text-[10px] font-black uppercase tracking-wide text-slate-500 truncate">{module.label ? `${module.label} · ` : ''}{Math.round(module.width)} mm</div>
             <div className="text-[12px] font-black text-slate-800">{module.type === 'UPPER' ? '¿Puertas verticales, horizontales o abierto?' : '¿Puertas, cajones o abierto?'}</div>
             <div className="grid grid-cols-3 gap-1.5">
@@ -1460,7 +1460,7 @@ const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0,
 
       {/* Doble clic: editor de largo, ancho (fondo) y alto */}
       {editing && onApplyMeasures && onCloseEditor && (
-        <Html position={[0, module.height / 2000 + 0.01, 0]} center zIndexRange={[200, 0]} occlude={false} style={{ pointerEvents: 'none' }}>
+        <Html position={[0, module.height / 2000 + 0.01, 0]} center occlude={false} style={{ pointerEvents: 'none', zIndex: 600 }}>
           <ModuleEditor module={source ?? module} onApply={(m) => { onApplyMeasures(module.uniqueId, { width: m.width, depth: m.depth, height: m.height }); onSetVistos?.(module.uniqueId, m.sides); }} onClose={onCloseEditor} onChooseFronts={onChooseFronts} />
         </Html>
       )}
@@ -2538,7 +2538,7 @@ const FitBodyForm: React.FC<{ label: string; cfg: FitBodyCfg | undefined; onChan
   const isSurron = cfg?.kind === 'surron';
   const drawers = cfg?.drawers ?? 0, doors = cfg?.doors ?? 0;
   return createPortal(
-    <div data-overlay data-module-editor {...drag.handle} className="fixed right-4 top-[250px] z-[200] pointer-events-auto w-64 p-3 space-y-2 rounded-xl bg-white border border-slate-300 shadow-xl max-h-[70vh] overflow-y-auto" style={{ ...drag.handle.style, ...drag.style }} onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+    <div data-overlay data-module-editor {...drag.handle} className="fixed right-4 top-[250px] z-[300] pointer-events-auto w-64 p-3 space-y-2 rounded-xl bg-white border border-slate-300 shadow-xl max-h-[70vh] overflow-y-auto" style={{ ...drag.handle.style, ...drag.style }} onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wide text-slate-500 select-none"><span>⠿ {label}</span><button className="text-slate-400 hover:text-slate-700" onClick={onClose}>✕</button></div>
       {hiddenCount > 0 && <button className="w-full px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-700 text-[10px] font-black uppercase hover:bg-amber-100" onClick={onShowAll}>Mostrar piezas ocultas ({hiddenCount})</button>}
       {desde !== undefined && onDesde && row('Altura desde el piso (mm)', <DraftNum value={Math.round(desde)} min={0} max={3000} onCommit={onDesde} className="w-20 text-center rounded border border-slate-300 text-xs font-black py-0.5" />)}
@@ -3223,7 +3223,7 @@ const ModuleEditor: React.FC<{
     </label>
   );
   return (
-    <div data-overlay data-module-editor {...drag.handle} style={{ ...drag.handle.style, ...drag.style }} className="pointer-events-auto w-44 p-2.5 space-y-1.5 rounded-xl bg-white border border-slate-300 shadow-xl" onMouseDown={(e) => e.stopPropagation()}>
+    <div data-overlay data-module-editor {...drag.handle} style={{ ...drag.handle.style, ...drag.style }} className="relative z-[500] pointer-events-auto w-44 p-2.5 space-y-1.5 rounded-xl bg-white border border-slate-300 shadow-xl" onMouseDown={(e) => e.stopPropagation()}>
       <div className="text-[10px] font-black uppercase tracking-wide text-slate-500 truncate">{module.name}</div>
       {field('width', 'Largo', true)}
       {field('depth', 'Ancho (fondo)')}
@@ -5403,6 +5403,9 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
         <OrbitControls ref={controlsRef} makeDefault enableDamping dampingFactor={0.1} maxPolarAngle={Math.PI / 2.1} />
         {measureMode && <MeasureTool corners={measureCorners} measures={measures} onChange={setMeasures} />}
       </Canvas>
+
+      {/* Los formularios de módulo (largo, ancho, alto, frente…) van siempre por encima de las notas, botones y cotas de la escena: el contenedor que les pone Html no admite z-index */}
+      <style>{'div:has(> div > [data-module-editor]) { z-index: 900 !important; }'}</style>
 
       {/* Esquinero en L: con dos módulos elegidos (clic + Shift + clic) se pueden unir; un esquinero elegido se puede separar */}
       {!measureMode && (() => {
