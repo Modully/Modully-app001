@@ -12,7 +12,7 @@ import type { CounterEdge, CounterExtras, closetDerived } from './boxes';
 import { closetSectionOf, closetCajoneroIndex, closetTorreIndex, fitRows, fitCells, fitInsets, fitBodyParts, doorOpening } from './boxes';
 import type { ClosetConfig, ClosetFit, FitBodyCfg } from './types';
 import type { PuertaCfg } from './puertas';
-import { Box, findModuleBox, boxesBounds, applianceCenter, counterTopZ, CORNER_BLIND_OFFSET, WALL_THICKNESS, MAX_MODULE_WIDTH } from './boxes';
+import { Box, findModuleBox, boxesBounds, applianceCenter, counterTopZ, CORNER_BLIND_OFFSET, WALL_THICKNESS, MAX_MODULE_WIDTH, HOOD_CUT } from './boxes';
 import { COLORS } from './constants';
 import { colorDeCatalogo } from './colores';
 import type { AjustePieza } from './boxes';
@@ -680,9 +680,16 @@ const CorteFrontal: React.FC<{
     return { z0: z1 - m.height, z1 };
   };
   const muroA = modules.filter(m => m.wall === 'A' && !m.cornerArm);
+  // El alto de un aéreo se cambia por arriba: el borde de abajo no se mueve, así el salpicadero (de arriba del bajo a abajo del aéreo) conserva su medida.
+  // No puede crecer más de lo que hay hasta el techo.
+  const altoAereo = (m: KitchenModule, v: number) => {
+    const total = m.height + (m.topGap ?? 0);
+    const h = Math.min(v, total);
+    return { h, gap: total - h };
+  };
   const alto = (m: KitchenModule, n: number) => {
     const v = Math.max(50, Math.round(n));
-    if (m.type === 'UPPER') onTop?.(m.uniqueId, v, m.topGap ?? 0); else onHeight?.(m.uniqueId, v);
+    if (m.type === 'UPPER') { const { h, gap } = altoAereo(m, v); onTop?.(m.uniqueId, h, gap); } else onHeight?.(m.uniqueId, v);
   };
   // al editar una altura o un espacio: se pregunta si va solo en ese módulo o en todos los del mismo nivel (superiores o bajos)
   const [pend, setPend] = useState<{ campo: 'alto' | 'hueco'; m: KitchenModule; valor: number; tg?: number } | null>(null);
@@ -698,6 +705,11 @@ const CorteFrontal: React.FC<{
     if (!pend) return;
     const g = todos ? grupoDe(pend.m) : [pend.m];
     if (pend.campo === 'alto') g.forEach(u => alto(u, pend.valor)); else g.forEach(u => onTop?.(u.uniqueId, u.height, pend.tg ?? 0));
+    // el mueble de la campana queda alineado con los demás aéreos: mismo borde de arriba, y su borde de abajo HOOD_CUT más arriba que el de los vecinos
+    if (todos && pend.m.type === 'UPPER') {
+      const { h, gap } = pend.campo === 'alto' ? altoAereo(pend.m, Math.max(50, pend.valor)) : { h: pend.m.height, gap: pend.tg ?? 0 };
+      muroA.filter(u => u.type === 'UPPER' && u.isHood).forEach(u => onTop?.(u.uniqueId, Math.max(50, h - HOOD_CUT), gap));
+    }
     setPend(null);
   };
   // lo que cruza el corte, de abajo hacia arriba
