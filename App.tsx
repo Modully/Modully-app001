@@ -4854,7 +4854,12 @@ export default function App() {
                                     const desfase = app.wall === 'Island' ? 0 : base + app.width / 2;
                                     return (
                                   <label className="flex flex-col gap-0.5 text-[9px] font-bold text-slate-400" title="Distancia desde el 0 (esquina interior del muro) hasta el centro del equipo (mm): es la misma cota de la vista en planta">{app.type === 'fridge' ? 'Ajustar posición (mm)' : app.wall === 'Island' ? 'Distancia al inicio (mm)' : 'Distancia al centro desde el 0 (mm)'}
-                                    <input type="number" value={Math.round(app.distance + desfase)} onFocus={e => e.currentTarget.select()} onChange={(e) => updateApplianceProp(app.type, 'distance', Math.round((parseInt(e.target.value) || 0) - desfase))} onBlur={() => app.wall !== 'Island' && moveAppliance(app.type, app.wall as WallName, app.distance)} className={numMini} /></label>
+                                    {/* se escribe completo y se aplica al terminar (Enter o salir del campo): si se aplicara a cada tecla, la posición se limitaría con números a medias */}
+                                    <DeferredNumber value={Math.round(app.distance + desfase)} className={numMini} onCommit={n => {
+                                      const d = Math.round(n - desfase);
+                                      if (app.wall === 'Island') updateApplianceProp(app.type, 'distance', d);
+                                      else moveAppliance(app.type, app.wall as WallName, d);
+                                    }} /></label>
                                     );
                                   })()}
                                 </div>
