@@ -69,6 +69,11 @@ export async function guardarDiseno(proyectoId: string, seccion: string, nombre:
   const q = id ? nube.from('disenos').update(fila).eq('id', id) : nube.from('disenos').insert(fila);
   return ok(await q.select('id, proyecto_id, seccion, nombre, ubicacion, cantidad, datos, updated_at, aprobado_at').single()) as DisenoGuardado;
 }
+/** Autoguardado: actualiza solo los datos del diseño del producto, sin tocar su aprobación ni sus documentos */
+export async function autoguardarDiseno(id: string, datos: unknown) {
+  if (!nube) throw sinNube();
+  ok(await nube.from('disenos').update({ datos }).eq('id', id));
+}
 /** Marca el diseño del producto como aprobado (la orden para crear sus documentos) */
 export async function marcarAprobado(id: string) {
   if (!nube) throw sinNube();

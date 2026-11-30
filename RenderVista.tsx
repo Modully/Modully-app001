@@ -330,7 +330,7 @@ export const RenderVista: React.FC<{
   nombre: string;
   estructura?: string;
   producto?: string | null;
-  onGuardar?: (dataUrl: string, tipo: 'render' | 'foto_ia') => Promise<void>;
+  onGuardar?: (dataUrl: string, tipo: 'render' | 'foto_ia' | 'espacio' | 'referencia', detalle?: string) => Promise<void>;
 }> = ({
   boxes,
   appliances = [],
@@ -351,6 +351,7 @@ export const RenderVista: React.FC<{
   onGuardar,
 }) => {
   const [guardado, setGuardado] = useState<string | null>(null);
+  const subidas = useRef<{ espacio: string | null; refs: Set<string> }>({ espacio: null, refs: new Set() }); // lo que ya se subió al proyecto: no se repite
   const guardarEn = async (url: string, tipo: 'render' | 'foto_ia') => { if (!onGuardar) return; setGuardado('Guardando…'); try { await onGuardar(url, tipo); setGuardado(`Guardada en ${producto}.`); } catch (e) { setGuardado(e instanceof Error ? e.message : String(e)); } };
   const fachadaMBIni = normBlanco(hexDe(faceColor, colorDe(faceColor, '#c9a26b')));
   const fachadaMAIni = faceColorMA ? normBlanco(hexDe(faceColorMA, colorDe(faceColorMA, fachadaMBIni))) : fachadaMBIni;
@@ -525,6 +526,20 @@ export const RenderVista: React.FC<{
       setIa({ estado: 'lista', foto });
       setVerFotoIA(true);
       setGuardado('Foto realista generada con IA.');
+      // con un producto del proyecto abierto, todo lo del render se guarda solo: la foto con IA, la foto del espacio y las imágenes de referencia
+      if (onGuardar) {
+        setGuardado('Foto generada. Guardando en el proyecto…');
+        try {
+          await onGuardar(foto, 'foto_ia');
+          if (modoIA === 'real' && fotoReal && subidas.current.espacio !== fotoReal) { await onGuardar(fotoReal, 'espacio'); subidas.current.espacio = fotoReal; }
+          for (const r of refs) {
+            if (subidas.current.refs.has(r.id)) continue;
+            await onGuardar(r.url, 'referencia', TIPOS_REFERENCIA.find(t => t.id === r.tipo)?.label ?? r.tipo);
+            subidas.current.refs.add(r.id);
+          }
+          setGuardado(`Foto generada y guardada en ${producto}, con la foto del espacio y las referencias.`);
+        } catch (e) { setGuardado(`Foto generada, pero no se pudo guardar en el proyecto: ${e instanceof Error ? e.message : String(e)}`); }
+      }
     } catch (e) {
       setIa(prev => ({ ...prev, estado: 'error', error: e instanceof Error ? e.message : String(e) }));
     }
@@ -929,6 +944,7 @@ export const RenderVista: React.FC<{
               <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-medium bg-indigo-50 text-indigo-600 border border-indigo-200">Gemini IA</span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">Elige piso y luz para convertir la vista 3D actual en fotografía arquitectónica conservando geometría y medidas exactas.</p>
+            {!onGuardar && <p className="text-[11px] font-medium text-amber-700 mt-1">Este diseño aún no está en un proyecto: la foto no se guardará sola. Usa «Guardar en un proyecto» arriba, o descárgala.</p>}
           </div>
           {ia.foto && (
             <button

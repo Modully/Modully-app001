@@ -33,7 +33,7 @@ import { ACABADOS, Acabados, AcabadosNivel, CALIBRES, PATAS_POR_MUEBLE, CATALOGO
 import { vetaMiniatura } from './veta';
 import { PlanoLimpio } from './PlanoLimpio';
 import { Proyectos, DialogoAprobar, ProductoActivo } from './Proyectos';
-import { subirDocumentos, archivoDeDataURL, DocumentoNuevo, guardarDiseno, marcarAprobado, guardarEnBiblioteca, listarBiblioteca, sesionActual, alCambiarSesion } from './nube';
+import { subirDocumentos, archivoDeDataURL, DocumentoNuevo, guardarDiseno, autoguardarDiseno, marcarAprobado, guardarEnBiblioteca, listarBiblioteca, sesionActual, alCambiarSesion } from './nube';
 import { Biblioteca, huellaDiseno } from './Biblioteca';
 import { Precios } from './Precios';
 import { PUNTO_INFO, puntosAdecuacion } from './puntos';
@@ -2164,6 +2164,36 @@ export default function App() {
     } catch (e) { setAvisoAprobar(e instanceof Error ? e.message : String(e)); }
     setAprobando(null);
   };
+  // Guardar en un proyecto sin aprobar: el diseño queda como producto del proyecto, con el boceto y sus notas; desde ahí se autoguarda
+  // y el render y las fotos se suben solos
+  const [soloGuardar, setSoloGuardar] = useState(false);
+  const [estadoNube, setEstadoNube] = useState<'guardando' | 'ok' | 'error' | null>(null);
+  const vincularProyecto = async (p: { proyectoId: string; cliente: string; nombre: string; ubicacion: string; cantidad: number }) => {
+    setAvisoAprobar(null); setEstadoNube('guardando');
+    try {
+      const d = await guardarDiseno(p.proyectoId, section, p.nombre, latestSnapshot.current.snapshot, undefined, { ubicacion: p.ubicacion, cantidad: p.cantidad });
+      const evidencias = docsDelDiseno(p.nombre, p.cliente, true).filter(x => x.tipo === 'boceto' || x.tipo === 'notas');
+      if (evidencias.length) await subirDocumentos(d.id, evidencias, false);
+      claveGuardada.current = `${d.id}|${latestSnapshot.current.key}`;
+      setProductoActivo({ id: d.id, nombre: p.nombre, proyectoId: p.proyectoId, cliente: p.cliente }); setAprobadoKey(null); setFotoBoceto(null);
+      setEstadoNube('ok');
+      setAvisoAprobar(`Guardado en el proyecto de ${p.cliente}: ${p.nombre}. Desde ahora se guarda solo.`);
+    } catch (e) { setEstadoNube('error'); setAvisoAprobar(e instanceof Error ? e.message : String(e)); }
+  };
+  // Autoguardado del producto del proyecto: 3 s después del último cambio se guardan sus datos (la aprobación y los documentos no se tocan)
+  const claveGuardada = useRef('');
+  useEffect(() => {
+    if (!productoActivo?.id) { setEstadoNube(null); return; }
+    if (claveGuardada.current === `${productoActivo.id}|${snapshotKey}`) return;
+    const id = productoActivo.id;
+    const t = setTimeout(async () => {
+      setEstadoNube('guardando');
+      try { await autoguardarDiseno(id, latestSnapshot.current.snapshot); claveGuardada.current = `${id}|${latestSnapshot.current.key}`; setEstadoNube('ok'); }
+      catch { setEstadoNube('error'); }
+    }, 3000);
+    return () => clearTimeout(t);
+  }, [productoActivo?.id, snapshotKey]);
+
   // Diseño nuevo de cocina: al entrar a Diseño se abre sola "Configuración de espacio" (y al aplicarla, "Configuración de
   // módulos"). Solo una vez por producto en la sesión y solo si aún no hay módulos; después se abren con sus botones.
   const espacioGuiado = useRef<Record<string, boolean>>({});
@@ -4885,8 +4915,12 @@ export default function App() {
   return (
     <div className="flex flex-col h-full bg-slate-50 overflow-hidden">
       {isSuggesting && <LoadingOverlay message={suggestMessage} />}
-      {aprobando === 'dialogo' && <DialogoAprobar seccion={section} nombreInicial={nombreAprobar} onCerrar={() => { setAprobando(null); setNombreAprobar(undefined); }}
-        onListo={p => { setNombreAprobar(undefined); aprobarDiseno({ id: '', nombre: p.nombre, proyectoId: p.proyectoId, cliente: p.cliente }, { ubicacion: p.ubicacion, cantidad: p.cantidad }); }} />}
+      {aprobando === 'dialogo' && <DialogoAprobar seccion={section} nombreInicial={nombreAprobar} soloGuardar={soloGuardar} onCerrar={() => { setAprobando(null); setNombreAprobar(undefined); setSoloGuardar(false); }}
+        onListo={p => {
+          setNombreAprobar(undefined); setAprobando(null);
+          if (soloGuardar) { setSoloGuardar(false); vincularProyecto(p); return; }
+          aprobarDiseno({ id: '', nombre: p.nombre, proyectoId: p.proyectoId, cliente: p.cliente }, { ubicacion: p.ubicacion, cantidad: p.cantidad });
+        }} />}
       {(() => {
         const isDeliverableTab = activeTab === 'render' || activeTab === 'planos' || activeTab === 'laminas' || activeTab === 'listado';
         const isInProjectFlow = activeTab === 'bosquejo' || activeTab === 'design' || activeTab === 'quote' || isDeliverableTab;
@@ -5058,17 +5092,29 @@ export default function App() {
                     className={`inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
                       aprobadoKey !== null && aprobadoKey === snapshotKey
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : productoActivo
-                          ? 'bg-slate-100 text-slate-600 border-slate-200/80'
-                          : 'bg-slate-50 text-slate-500 border-slate-200/80'
+                        : estadoNube === 'error'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : productoActivo
+                            ? 'bg-slate-100 text-slate-600 border-slate-200/80'
+                            : 'bg-slate-50 text-slate-500 border-slate-200/80'
                     }`}
                   >
                     {aprobadoKey !== null && aprobadoKey === snapshotKey
                       ? 'Diseño aprobado'
-                      : productoActivo
-                        ? 'Proyecto guardado'
-                        : 'Borrador activo'}
+                      : estadoNube === 'guardando'
+                        ? 'Guardando…'
+                        : estadoNube === 'error'
+                          ? 'Sin guardar: revisa la conexión'
+                          : productoActivo
+                            ? 'Proyecto guardado'
+                            : 'Borrador activo'}
                   </span>
+                  {!productoActivo && labeledModules.length > 0 && (
+                    <button type="button" onClick={() => { setSoloGuardar(true); setAprobando('dialogo'); }}
+                      className="rounded-lg px-2.5 py-1 text-[11px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white transition-colors">
+                      Guardar en un proyecto
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -6921,7 +6967,12 @@ export default function App() {
                   nombre={cfg.name}
                   estructura={acabados.MB.est.color}
                   producto={productoActivo?.nombre ?? null}
-                  onGuardar={productoActivo ? async (url, tipo) => { await subirDocumentos(productoActivo.id, [{ tipo, nombre: `${tipo === 'render' ? 'Render' : 'Foto_IA'}_${productoActivo.nombre.replace(/\s+/g, '_')}.png`, archivo: archivoDeDataURL(url) }], false); } : undefined}
+                  onGuardar={productoActivo ? async (url, tipo, detalle) => {
+                    const base = productoActivo.nombre.replace(/\s+/g, '_');
+                    const etiqueta = { render: 'Render', foto_ia: 'Foto_IA', espacio: 'Foto_espacio', referencia: `Referencia${detalle ? `_${detalle.replace(/\s+/g, '_')}` : ''}` }[tipo];
+                    const archivo = archivoDeDataURL(url);
+                    await subirDocumentos(productoActivo.id, [{ tipo, nombre: `${etiqueta}_${base}.${archivo.type.includes('jpeg') ? 'jpg' : 'png'}`, archivo }], false);
+                  } : undefined}
                 />
               )}
 

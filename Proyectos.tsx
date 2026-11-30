@@ -74,7 +74,7 @@ export const Proyectos: React.FC<{
   const pedir = (texto: string, accion: () => void) => setConfirmar({ texto, accion });
   const [viendo, setViendo] = useState<Documento | null>(null); // documento abierto en el visor (dentro de la app, no en otra pestaña)
   const cargarDocs = async (id: string) => { const l = await listarDocumentos(id); setDocs(x => ({ ...x, [id]: l })); };
-  const TIPO_DOC: Record<string, string> = { listado: 'Listado de corte (Excel)', laminas: 'Láminas', planos: 'Planos de ensamble', render: 'Render', foto_ia: 'Foto con IA', boceto: 'Boceto', notas: 'Notas del boceto', cotizacion: 'Cotización' };
+  const TIPO_DOC: Record<string, string> = { listado: 'Listado de corte (Excel)', laminas: 'Láminas', planos: 'Planos de ensamble', render: 'Render', foto_ia: 'Foto con IA', espacio: 'Foto del espacio', referencia: 'Referencia del render', boceto: 'Boceto', notas: 'Notas del boceto', cotizacion: 'Cotización' };
   const [sesion, setSesion] = useState<Session | null>(null);
   const [listo, setListo] = useState(false);
   const [proyectos, setProyectos] = useState<Proyecto[]>([]);
@@ -245,7 +245,7 @@ export const Proyectos: React.FC<{
  * Aprobar diseño sin producto abierto: se elige el proyecto (o se crea el cliente) y se guarda ahí como producto nuevo.
  * Devuelve el producto para que la app cree sus documentos.
  */
-export const DialogoAprobar: React.FC<{ seccion: SectionId; nombreInicial?: string; onListo: (p: { proyectoId: string; cliente: string; nombre: string; ubicacion: string; cantidad: number }) => void; onCerrar: () => void }> = ({ seccion, nombreInicial, onListo, onCerrar }) => {
+export const DialogoAprobar: React.FC<{ seccion: SectionId; nombreInicial?: string; soloGuardar?: boolean; onListo: (p: { proyectoId: string; cliente: string; nombre: string; ubicacion: string; cantidad: number }) => void; onCerrar: () => void }> = ({ seccion, nombreInicial, soloGuardar, onListo, onCerrar }) => {
   const [sesion, setSesion] = useState<Session | null | undefined>(undefined);
   const [proyectos, setProyectos] = useState<Proyecto[]>([]);
   const [elegido, setElegido] = useState<string>('');
@@ -264,11 +264,13 @@ export const DialogoAprobar: React.FC<{ seccion: SectionId; nombreInicial?: stri
   return (
     <div className="fixed inset-0 z-[300] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={onCerrar}>
       <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xl p-5 max-w-md w-full space-y-3" onClick={e => e.stopPropagation()}>
-        <div className="text-base font-semibold tracking-tight text-slate-900">Aprobar diseño · {SECTIONS[seccion].name}</div>
+        <div className="text-base font-semibold tracking-tight text-slate-900">{soloGuardar ? 'Guardar en un proyecto' : 'Aprobar diseño'} · {SECTIONS[seccion].name}</div>
         {sesion === undefined && <div className="text-xs text-slate-400">Cargando…</div>}
-        {sesion === null && <div className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">Entra con tu cuenta en Proyectos para aprobar y guardar el diseño.</div>}
+        {sesion === null && <div className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">Entra con tu cuenta en Proyectos para {soloGuardar ? 'guardar' : 'aprobar y guardar'} el diseño.</div>}
         {sesion && (<>
-          <div className="text-xs text-slate-500">¿En qué proyecto va este producto? Al aprobarlo se guardan el diseño y sus documentos (listado de corte, láminas y planos).</div>
+          <div className="text-xs text-slate-500">{soloGuardar
+            ? '¿En qué proyecto va este producto? Desde ahí el proyecto guarda solo el diseño, el boceto y sus notas, el render y las fotos. Los documentos de corte se crean al aprobar.'
+            : '¿En qué proyecto va este producto? Al aprobarlo se guardan el diseño y sus documentos (listado de corte, láminas y planos).'}</div>
           <label className="block"><span className="text-xs font-medium text-slate-600 block mb-1">Proyecto</span>
             <select value={elegido} onChange={e => setElegido(e.target.value)} className={campo}>
               {proyectos.map(p => <option key={p.id} value={p.id}>{p.cliente}{p.nombre ? ` · ${p.nombre}` : ''}</option>)}
@@ -284,7 +286,7 @@ export const DialogoAprobar: React.FC<{ seccion: SectionId; nombreInicial?: stri
         {error && <div className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{error}</div>}
         <div className="flex justify-end gap-2">
           <button onClick={onCerrar} className="rounded-xl px-4 py-2 text-xs font-medium bg-white hover:bg-slate-50 border border-slate-200 text-slate-700">Cancelar</button>
-          {sesion && <button onClick={continuar} className="rounded-xl px-4 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white">Aprobar y crear documentos</button>}
+          {sesion && <button onClick={continuar} className="rounded-xl px-4 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white">{soloGuardar ? 'Guardar en el proyecto' : 'Aprobar y crear documentos'}</button>}
         </div>
       </div>
     </div>
