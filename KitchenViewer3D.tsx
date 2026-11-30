@@ -687,18 +687,29 @@ const CorteFrontal: React.FC<{
     const h = Math.min(v, total);
     return { h, gap: total - h };
   };
+  // Espacio hasta el techo de los aéreos vecinos (el que más se repite): el mueble de la campana siempre queda alineado arriba con ellos
+  const gapAlineado = (): number => {
+    const vec = muroA.filter(u => u.type === 'UPPER' && !u.isHood && !u.isFridgeCabinet);
+    if (!vec.length) return 0;
+    const cuenta = new Map<number, number>();
+    vec.forEach(u => { const g = Math.round(u.topGap ?? 0); cuenta.set(g, (cuenta.get(g) ?? 0) + 1); });
+    return [...cuenta.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  };
   const alto = (m: KitchenModule, n: number) => {
     const v = Math.max(50, Math.round(n));
-    if (m.type === 'UPPER') { const { h, gap } = altoAereo(m, v); onTop?.(m.uniqueId, h, gap); } else onHeight?.(m.uniqueId, v);
+    if (m.type === 'UPPER' && m.isHood) onTop?.(m.uniqueId, v, gapAlineado()); // la campana cambia su alto por abajo: el borde de arriba queda con los vecinos
+    else if (m.type === 'UPPER') { const { h, gap } = altoAereo(m, v); onTop?.(m.uniqueId, h, gap); } else onHeight?.(m.uniqueId, v);
   };
   // al editar una altura o un espacio: se pregunta si va solo en ese módulo o en todos los del mismo nivel (superiores o bajos)
   const [pend, setPend] = useState<{ campo: 'alto' | 'hueco'; m: KitchenModule; valor: number; tg?: number } | null>(null);
   const grupoDe = (m: KitchenModule) => muroA.filter(u => u.type === m.type && !!u.esPuente === !!m.esPuente && !u.isHood && !u.isFridgeCabinet && !u.isStoveCabinet);
   const pedirAlto = (m: KitchenModule, n: number) => {
     const v = Math.max(50, Math.round(n));
+    if (m.isHood) { alto(m, v); return; } // el mueble de la campana se edita solo, alineado con los demás
     if ((m.type === 'UPPER' || m.type === 'LOWER') && grupoDe(m).length > 1) setPend({ campo: 'alto', m, valor: v }); else alto(m, v);
   };
   const pedirHueco = (m: KitchenModule, valor: number, tg: number) => {
+    if (m.isHood) { const g = gapAlineado(); onTop?.(m.uniqueId, Math.max(50, m.height + tg - g), g); return; } // cambia su borde de abajo; el de arriba sigue con los vecinos
     if (grupoDe(m).length > 1) setPend({ campo: 'hueco', m, valor, tg }); else onTop?.(m.uniqueId, m.height, tg);
   };
   const aplicar = (todos: boolean) => {

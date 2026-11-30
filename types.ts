@@ -33,6 +33,10 @@ export interface KitchenModule extends ModuleTemplate {
   configType: ConfigType;
   hasPlateRack: boolean;
   drawerCount: number;
+  // Herraje que la modulación le asignó al módulo (checklist de herrajes): condimentero junto a la estufa, basurera de 450 junto a la poceta,
+  // cubiertero (cajón) cerca de la estufa y platillero (aéreo sobre la poceta; platilleroCm = su medida nominal, sin pasar del ancho del módulo − 40 mm)
+  herraje?: 'condimentero' | 'basurera' | 'cubiertero' | 'platillero';
+  platilleroCm?: number;
   // Vistos: pieza lateral (15 o 19 mm) que cierra el costado del módulo que queda sin muro. Izquierda/derecha se ven
   // desde el frente del módulo. La pieza queda dentro de la medida del módulo (el cuerpo se acorta ese espesor).
   depthOffset?: number; // distancia (mm) del muro a la cara trasera del módulo: módulos partidos en frente y fondo

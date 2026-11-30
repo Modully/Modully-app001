@@ -36,6 +36,9 @@ export interface DatosBosquejo {
   colorEstructura?: string; colorFachada?: string; colorFachadaAereos?: string; // colores nombrados en el boceto o en las notas (se aplican al aceptar)
   muroIzq: boolean; // muro pegado a la izquierda del muro A (el mueble queda entre muros)
   muroDer: boolean; // muro pegado a la derecha
+  // checklist de herrajes de la cocina: con ellos la modulación acomoda condimentero, basurera, cubiertero y platillero
+  herrajes?: { condimentero: boolean; basurera: boolean; platillero: boolean; cubiertero: boolean };
+  condLado?: 'auto' | 'izq' | 'der'; // de qué lado de la estufa va el condimentero
 }
 
 const ORDEN: SectionId[] = ['cocinas', 'closets', 'closetfit', 'walking', 'bano', 'tv', 'puertas'];
@@ -61,6 +64,56 @@ const Num: React.FC<{ label: string; value: number; onChange: (n: number) => voi
 const Chip: React.FC<{ on: boolean; onClick: () => void; children: React.ReactNode }> = ({ on, onClick, children }) => (
   <button onClick={onClick} className={`rounded-xl px-3 py-1.5 text-xs border transition-colors ${on ? 'text-indigo-600 bg-indigo-50 border-indigo-200 font-semibold' : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 font-medium'}`}>{children}</button>
 );
+
+/**
+ * Checklist de herrajes de la cocina: lo que se marca aquí lo usa la modulación para acomodar los módulos.
+ * Condimentero: 150 mm pegado a la estufa, del lado libre si la estufa toca un muro. Basurera: módulo de 450 mm junto a la poceta.
+ * Cubiertero: un bajo de cajones cerca de la estufa. Platillero: el aéreo sobre la poceta, sin pasarse del ancho del módulo − 40 mm.
+ */
+const HERRAJES_BOCETO: { k: 'condimentero' | 'basurera' | 'cubiertero' | 'platillero'; titulo: string; regla: string }[] = [
+  { k: 'condimentero', titulo: 'Condimentero', regla: 'Módulo de 150 mm pegado a la estufa. Si la estufa toca un muro, va por el lado libre.' },
+  { k: 'basurera', titulo: 'Basurera', regla: 'Módulo de 450 mm junto a la poceta.' },
+  { k: 'platillero', titulo: 'Platillero', regla: 'Va en el aéreo sobre la poceta; su medida no pasa del ancho del módulo − 40 mm (50, 60, 70, 80 o 90).' },
+  { k: 'cubiertero', titulo: 'Cubiertero', regla: 'Cajón con cubiertero en un bajo de 450 a 900 mm, lo más cerca de la estufa.' },
+];
+const HerrajesCocinaCard: React.FC<{ d: DatosBosquejo; set: SetD }> = ({ d, set }) => {
+  const h = d.herrajes ?? { condimentero: false, basurera: false, platillero: false, cubiertero: false };
+  const lado = d.condLado ?? 'auto';
+  const marcados = HERRAJES_BOCETO.filter(x => h[x.k]).length;
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h3 className="text-base font-semibold tracking-tight text-slate-900">Herrajes de la cocina</h3>
+          <p className="text-xs text-slate-500 mt-0.5">Marca los que lleva: la modulación acomoda los módulos para cada uno.</p>
+        </div>
+        <span className="text-[11px] font-medium text-slate-400">{marcados} de {HERRAJES_BOCETO.length}</span>
+      </div>
+      <div className="space-y-2">
+        {HERRAJES_BOCETO.map(x => (
+          <div key={x.k} className={`rounded-xl border px-3.5 py-2.5 transition-colors ${h[x.k] ? 'border-indigo-200 bg-indigo-50/60' : 'border-slate-200 bg-white'}`}>
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" className="accent-indigo-600 w-4 h-4 mt-0.5" checked={h[x.k]}
+                onChange={e => { const v = e.target.checked; set(p => ({ ...p, herrajes: { ...(p.herrajes ?? { condimentero: false, basurera: false, platillero: false, cubiertero: false }), [x.k]: v } })); }} />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-slate-900">{x.titulo}</span>
+                <span className="block text-[11px] text-slate-500">{x.regla}</span>
+              </span>
+            </label>
+            {x.k === 'condimentero' && h.condimentero && (
+              <div className="flex flex-wrap items-center gap-1.5 pl-6 pt-2">
+                <span className="text-[11px] text-slate-500 mr-1">Lado de la estufa:</span>
+                <Chip on={lado === 'auto'} onClick={() => set(p => ({ ...p, condLado: 'auto' }))}>Automático</Chip>
+                <Chip on={lado === 'izq'} onClick={() => set(p => ({ ...p, condLado: 'izq' }))}>Izquierda</Chip>
+                <Chip on={lado === 'der'} onClick={() => set(p => ({ ...p, condLado: 'der' }))}>Derecha</Chip>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
 
 /** Si el boceto acota los anchos de abajo (con o sin el espacio de la nevera) y coinciden en cantidad con los módulos dibujados, cada uno toma su cota */
 function conAnchos(fila: ModuloDibujado[], cotas: number[], nevera: string | null): ModuloDibujado[] {
@@ -580,7 +633,8 @@ export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo,
               const modCount = d.bajos?.length || d.modulos.length;
 
               return (
-                <div key={k} className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 space-y-5">
+                <React.Fragment key={k}>
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 space-y-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-600 border border-indigo-200">
@@ -686,6 +740,8 @@ export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo,
                     </div>
                   )}
                 </div>
+                {d.producto === 'cocinas' && <HerrajesCocinaCard d={d} set={setD} />}
+                </React.Fragment>
               );
             })}
           </div>

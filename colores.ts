@@ -91,8 +91,8 @@ export interface Acabados {
   herrajes: HerrajesCocina; // herrajería especial que lleva la cocina
 }
 /** Herrajería de la cocina (casillas de Configuración de módulos). Con zócalo en aluminio, cada mueble base lleva 4 patas plásticas. */
-export interface HerrajesCocina { platillero: boolean; condimentero: boolean; basurera: boolean; esquinaMagica: boolean; zocaloAluminio: boolean }
-export const HERRAJES_COCINA: HerrajesCocina = { platillero: false, condimentero: false, basurera: false, esquinaMagica: false, zocaloAluminio: false };
+export interface HerrajesCocina { platillero: boolean; condimentero: boolean; basurera: boolean; cubiertero: boolean; esquinaMagica: boolean; zocaloAluminio: boolean }
+export const HERRAJES_COCINA: HerrajesCocina = { platillero: false, condimentero: false, basurera: false, cubiertero: false, esquinaMagica: false, zocaloAluminio: false };
 export const PATAS_POR_MUEBLE = 4;
 const nivel = (): AcabadosNivel => ({
   est: { color: 'Blanco', cal: 15, rh: true, rigido: false },   // regla del carpintero: estructura RH con canto flexible

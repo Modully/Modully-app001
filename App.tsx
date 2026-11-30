@@ -825,6 +825,29 @@ export default function App() {
     }));
   }, [currentBaseModuleHeight, currentUpperModuleHeight, spaceHeight, puenteAlto, puente.alto, puente.fondo]);
 
+  // El mueble de la campana queda alineado arriba con los demás aéreos del muro A (el mismo espacio hasta el techo que más se repite entre ellos);
+  // su borde de abajo no se mueve. Con diseño en puente no se toca.
+  useEffect(() => {
+    setModules(prev => {
+      if (prev.some(m => m.esPuente)) return prev;
+      const esHood = (m: KitchenModule) => m.type === 'UPPER' && m.wall === 'A' && !!m.isHood;
+      const vec = prev.filter(m => m.type === 'UPPER' && m.wall === 'A' && !m.isHood && !m.isFridgeCabinet && !m.cornerArm);
+      if (!vec.length || !prev.some(esHood)) return prev;
+      const cuenta = new Map<number, number>();
+      vec.forEach(m => { const g = Math.round(m.topGap ?? 0); cuenta.set(g, (cuenta.get(g) ?? 0) + 1); });
+      const gap = [...cuenta.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      let cambio = false;
+      const next = prev.map(m => {
+        if (!esHood(m)) return m;
+        const g = Math.round(m.topGap ?? 0);
+        if (g === gap) return m;
+        cambio = true;
+        return { ...m, topGap: gap, height: Math.max(50, m.height + g - gap) };
+      });
+      return cambio ? next : prev;
+    });
+  }, [modules]);
+
   // Diseño en puente: cada aéreo del muro A lleva encima su módulo superior (mismo ancho y posición); al apagarlo se quitan
   useEffect(() => {
     setModules(prev => {
@@ -1498,6 +1521,8 @@ export default function App() {
   /**
    * Refactor: Lógica de modulación automática (Matemática) con Estrategias, SOBRENEVERA, MUEBLE ESTUFA, ALACENAS y MUEBLE CAMPANA
    */
+  // Lado del condimentero respecto a la estufa (checklist de herrajes del boceto): automático, izquierda o derecha
+  const [condLado, setCondLado] = useState<'auto' | 'izq' | 'der'>('auto');
   const runAutoModulation = useCallback((currentAppliances: Appliance[], strategy: OptimizationStrategy = 'efficiency', cortesA?: number[], cortesAltos?: number[], frentes?: { bajos: string[]; altos: string[] }, soloCalcular = false): KitchenModule[] | undefined => {
     const newModules: KitchenModule[] = [];
     
@@ -1690,7 +1715,8 @@ export default function App() {
               ...(fridge ? [{ distance: overFridgeX, width: overFridgeWidth }] : []),
               ...(hood ? [hoodLibre ? { distance: Math.max(0, hood.distance + hood.width / 2 - LIBRE_CAMPANA / 2), width: LIBRE_CAMPANA } : { distance: hood.distance, width: hood.width }] : []),
               ...columnObstacles,
-              ...(sink && !(cortesAltos && currentWall === 'A') ? [{ distance: sink.space ? sink.distance - (sink.space - sink.width) / 2 : sink.distance, width: sink.space ?? Math.max(600, sink.width) }] : []),
+              // con platillero marcado hay aéreo sobre la poceta (ahí va el platillero): el espacio de la poceta ya no es obstáculo de los aéreos
+              ...(sink && !(cortesAltos && currentWall === 'A') && !acabados.herrajes.platillero ? [{ distance: sink.space ? sink.distance - (sink.space - sink.width) / 2 : sink.distance, width: sink.space ?? Math.max(600, sink.width) }] : []),
               ...currentAppliances.filter(a => a.active && a.wall === currentWall && (a.type === 'pantry')),
               ...specialModulesActiveForWall.map(m => ({ distance: m.positionX, width: m.width }))
             ];
@@ -1988,6 +2014,99 @@ export default function App() {
       m.name = m.name.replace(/d+mm/, `${m.width}mm`);
     }
 
+    // Herrajes de la cocina (checklist): el muro A se reordena con lo que pide cada herraje. Si el boceto trae los cortes de los módulos, mandan los del boceto.
+    //  · condimentero: módulo de 150 mm pegado a la estufa, del lado libre si la estufa toca un muro; si no, del lado contrario a la poceta (o el que se elija)
+    //  · basurera: módulo de 450 mm pegado a la poceta
+    //  · cubiertero: un bajo de cajones (450 a 900) lo más cerca de la estufa
+    //  · platillero: el aéreo sobre la poceta; el platillero no se pasa del ancho del módulo − 40 mm (medidas de 50 a 90)
+    const hc = acabados.herrajes;
+    if (cfg.id === 'cocinas' && !(cortesA && cortesA.length > 0) && (hc.condimentero || hc.basurera || hc.cubiertero || hc.platillero)) {
+      const COND_W = 150, BASURA_W = 450;
+      const bajosA = () => newModules.filter(m => m.wall === 'A' && m.type === 'LOWER').sort((a, b) => a.positionX - b.positionX);
+      const regular = (m: KitchenModule) => !m.isStoveCabinet && !m.isSinkCabinet && !m.isFridgeCabinet && !m.muebleHorno && !m.cornerArm && !m.depthOffset && !m.herraje && m.depth >= 60;
+      const pegados = (a: KitchenModule, b: KitchenModule) => Math.abs(a.positionX + a.width - b.positionX) <= 2;
+      const renombrar = (m: KitchenModule) => { m.name = m.name.replace(/\d+\s?mm/, `${Math.round(m.width)}mm`); };
+      const plantilla = MODULE_TEMPLATES.find(t => t.type === 'LOWER' && t.width === 300) || MODULE_TEMPLATES.find(t => t.type === 'LOWER')!;
+      const estufaM = bajosA().find(m => m.isStoveCabinet), pocetaM = bajosA().find(m => m.isSinkCabinet);
+
+      // el vecino absorbe lo que gana o pierde un módulo al cambiar de ancho, si queda entre 300 y 900
+      const ajustarAncho = (m: KitchenModule, w: number): boolean => {
+        if (Math.abs(m.width - w) < 1) return true;
+        const l = bajosA(), i = l.indexOf(m);
+        const izqM = l[i - 1] && pegados(l[i - 1], m) ? l[i - 1] : undefined, derM = l[i + 1] && pegados(m, l[i + 1]) ? l[i + 1] : undefined;
+        const otro = [derM, izqM].find(o => !!o && regular(o));
+        if (!otro) return false;
+        const nuevo = otro.width + (m.width - w);
+        if (nuevo < 300 || nuevo > 900) return false;
+        if (otro === derM) { m.width = w; otro.positionX = m.positionX + w; otro.width = nuevo; }
+        else { otro.width = nuevo; m.positionX = otro.positionX + nuevo; m.width = w; }
+        renombrar(m); renombrar(otro);
+        return true;
+      };
+
+      if (hc.condimentero && estufaM) {
+        const L = bajosA().find(m => pegados(m, estufaM)), R = bajosA().find(m => pegados(estufaM, m));
+        const sirve = (m?: KitchenModule) => !!m && regular(m) && m.width - COND_W >= 300;
+        const puedeIzq = sirve(L), puedeDer = sirve(R);
+        const muroIzq = !L && estufaM.positionX < 100, muroDer = !R && estufaM.positionX + estufaM.width > wallA - 100;
+        let lado: 'izq' | 'der' | null = null;
+        if (condLado === 'izq' && puedeIzq) lado = 'izq'; else if (condLado === 'der' && puedeDer) lado = 'der';
+        if (!lado) {
+          if (muroIzq && puedeDer) lado = 'der';
+          else if (muroDer && puedeIzq) lado = 'izq';
+          else if (pocetaM && pocetaM.positionX < estufaM.positionX && puedeDer) lado = 'der';
+          else if (pocetaM && pocetaM.positionX > estufaM.positionX && puedeIzq) lado = 'izq';
+          else lado = puedeDer ? 'der' : puedeIzq ? 'izq' : null;
+        }
+        const vecino = lado === 'izq' ? L : lado === 'der' ? R : undefined;
+        if (lado && vecino) {
+          vecino.width -= COND_W;
+          if (lado === 'der') vecino.positionX += COND_W;
+          renombrar(vecino);
+          newModules.push({
+            ...plantilla, uniqueId: Math.random().toString(36).substr(2, 9), name: `Condimentero ${COND_W}mm`, wall: 'A',
+            positionX: lado === 'izq' ? vecino.positionX + vecino.width : estufaM.positionX + estufaM.width, width: COND_W, height: currentBaseModuleHeight,
+            quantity: 1, doorType: 'vertical', configType: 'doors', hasPlateRack: false, drawerCount: 0, herraje: 'condimentero',
+          });
+        }
+      }
+      if (hc.basurera && pocetaM) {
+        const vec = bajosA().filter(m => regular(m) && (pegados(m, pocetaM) || pegados(pocetaM, m)))
+          .sort((a, b) => (estufaM ? Math.abs(b.positionX - estufaM.positionX) - Math.abs(a.positionX - estufaM.positionX) : 0)); // primero el lado contrario a la estufa
+        const m = vec.find(v => ajustarAncho(v, BASURA_W));
+        if (m) { m.herraje = 'basurera'; m.name = `Basurera ${BASURA_W}mm`; m.configType = 'doors'; m.drawerCount = 0; }
+        else {
+          // ningún vecino se deja ajustar a 450 (el de al lado se pasaría de 900): se parte un vecino ancho y la basurera queda pegada a la poceta
+          const v = vec.find(x => x.width - BASURA_W >= 250);
+          if (v) {
+            const izqDePoceta = v.positionX < pocetaM.positionX;
+            v.width -= BASURA_W;
+            if (!izqDePoceta) v.positionX += BASURA_W;
+            renombrar(v);
+            newModules.push({
+              ...plantilla, uniqueId: Math.random().toString(36).substr(2, 9), name: `Basurera ${BASURA_W}mm`, wall: 'A',
+              positionX: izqDePoceta ? v.positionX + v.width : pocetaM.positionX + pocetaM.width, width: BASURA_W, height: currentBaseModuleHeight,
+              quantity: 1, doorType: 'vertical', configType: 'doors', hasPlateRack: false, drawerCount: 0, herraje: 'basurera',
+            });
+          }
+        }
+      }
+      if (hc.cubiertero) {
+        const centro = estufaM ? estufaM.positionX + estufaM.width / 2 : wallA / 2;
+        const m = bajosA().filter(x => regular(x) && x.width >= 450 && x.width <= 900).sort((a, b) => Math.abs(a.positionX + a.width / 2 - centro) - Math.abs(b.positionX + b.width / 2 - centro))[0];
+        if (m) { m.herraje = 'cubiertero'; m.name = `Cubiertero ${Math.round(m.width)}mm`; m.configType = 'drawers'; m.drawerCount = 3; }
+      }
+      if (hc.platillero && pocetaM) {
+        const c = pocetaM.positionX + pocetaM.width / 2;
+        const up = newModules.find(m => m.wall === 'A' && m.type === 'UPPER' && !m.isHood && !m.isFridgeCabinet && !m.cornerArm && m.positionX <= c && c < m.positionX + m.width);
+        if (up) {
+          const N = [900, 800, 700, 600, 500].find(n => n <= up.width - 40); // el platillero no se pasa del ancho del módulo − 40 mm
+          up.herraje = 'platillero'; up.hasPlateRack = true; up.platilleroCm = N ? N / 10 : undefined;
+          up.name = N ? `Aéreo platillero ${N / 10} (${Math.round(up.width)}mm)` : `Aéreo ${Math.round(up.width)}mm: no cabe el platillero (mín. 540)`;
+        }
+      }
+    }
+
     // Bosquejo: cada módulo lleva el frente que se dibujó (puertas, cajones, abierto, platero), de izquierda a derecha en el muro A
     if (frentes) {
       const fila = (tipo: 'LOWER' | 'UPPER') => newModules.filter(m => m.wall === 'A' && m.type === tipo && !m.isFridgeCabinet && !m.muebleHorno).sort((a, b) => a.positionX - b.positionX);
@@ -2022,12 +2141,20 @@ export default function App() {
       newModules.filter(m => m.isFridgeCabinet).forEach(m => { m.detailed = true; m.frontsLayout = m.width < 450 ? 'upper-door1' : 'upper-door2-h'; });
     }
 
+    // los módulos con herraje conservan lo suyo aunque el boceto traiga frentes por posición: el platillero lleva su rack, el cubiertero cajones, el condimentero y la basurera una puerta
+    newModules.filter(m => !!m.herraje).forEach(m => {
+      if (m.herraje === 'platillero') m.hasPlateRack = true;
+      if (!m.detailed) return;
+      if (m.herraje === 'cubiertero') { m.frontsLayout = 'drawers'; m.configType = 'drawers'; m.drawerCount = 3; }
+      else if (m.herraje === 'condimentero' || m.herraje === 'basurera') { m.frontsLayout = 'door1'; m.configType = 'doors'; m.drawerCount = 0; }
+    });
+
     // soloCalcular: devuelve el diseño sin aplicarlo (Optimizar lo prueba con cada estrategia y se queda con el que no choca)
     if (soloCalcular) return [...newModules, ...specialModulesActive];
     setModules([...newModules, ...specialModulesActive]);
     setCounterExtras({}); // al optimizar se recalcula todo: los ajustes manuales del mesón (cascadas, salpicaderos laterales) se reinician
     return undefined;
-  }, [wallA, wallB, wallC, layout, lArm, activeIslands, columns, cfg, currentBaseModuleHeight, currentUpperModuleHeight, spaceHeight, modules, activeWall, hasDilatation, dilatationGap, hasLeftClosure, hasRightClosure]);
+  }, [wallA, wallB, wallC, layout, lArm, activeIslands, columns, cfg, currentBaseModuleHeight, currentUpperModuleHeight, spaceHeight, modules, activeWall, hasDilatation, dilatationGap, hasLeftClosure, hasRightClosure, acabados.herrajes, condLado]);
 
   // Antes de optimizar se revisa que las islas y penínsulas no choquen entre sí ni con los muros de la cocina:
   // si hay choques, la optimización no se hace y se dice cuáles son
@@ -2288,6 +2415,11 @@ export default function App() {
           };
         });
       }
+    }
+    // herrajes del checklist del boceto: pasan a Configuración de módulos y la modulación los usa
+    if (d.producto === 'cocinas' && d.herrajes) {
+      setAcabados(prev => { const x = completarAcabados(prev); return { ...x, herrajes: { ...x.herrajes, ...d.herrajes } }; });
+      setCondLado(d.condLado ?? 'auto');
     }
     if (d.producto !== 'cocinas') return;
     const largo = (m: 'A' | 'B' | 'C') => (m === 'A' ? d.A : m === 'B' ? d.B : d.C);
@@ -5869,7 +6001,7 @@ export default function App() {
                     <div className="space-y-1">
                       <div className="text-[11px] font-black text-slate-700 px-1">Herrajería de la cocina</div>
                       <div className="grid grid-cols-2 gap-2">
-                        {([['platillero', 'Platillero'], ['condimentero', 'Condimentero'], ['basurera', 'Basurera'], ['esquinaMagica', 'Esquina mágica'], ['zocaloAluminio', 'Zócalo en aluminio']] as const).map(([k, t]) => (
+                        {([['platillero', 'Platillero'], ['condimentero', 'Condimentero'], ['basurera', 'Basurera'], ['cubiertero', 'Cubiertero'], ['esquinaMagica', 'Esquina mágica'], ['zocaloAluminio', 'Zócalo en aluminio']] as const).map(([k, t]) => (
                           <label key={k} className={`flex items-center gap-2 px-3 py-2 rounded-xl border-2 cursor-pointer text-[11px] font-black ${acabados.herrajes[k] ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-600'} ${k === 'zocaloAluminio' ? 'col-span-2' : ''}`}>
                             <input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={acabados.herrajes[k]}
                               onChange={e => { const v = e.target.checked; setAcabados(a => ({ ...a, herrajes: { ...a.herrajes, [k]: v } })); setFocoEsquema(k === 'zocaloAluminio' ? 'zocalo' : 'herrajes'); }} />

@@ -306,6 +306,7 @@ export function herrajesGlobales(ctx: ContextoPiezas, boxes: Box[]): Herraje[] {
   if (hc.platillero) out.push({ nombre: 'Platillero', cant: 1 });
   if (hc.condimentero) out.push({ nombre: 'Condimentero', cant: 1 });
   if (hc.basurera) out.push({ nombre: 'Basurera', cant: 1 });
+  if (hc.cubiertero) out.push({ nombre: 'Cubiertero', cant: 1 });
   if (hc.esquinaMagica) out.push({ nombre: 'Esquina mágica', cant: 1 });
   return out;
 }
