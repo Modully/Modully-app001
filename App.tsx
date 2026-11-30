@@ -1751,15 +1751,26 @@ export default function App() {
           if (cortesFila && cortesFila.length > 0 && (currentWall === 'A' || (isUpper && !cortesAltos))) {
             const fin = startX + gapWidth;
             const bordes = [startX, ...cortesFila.filter(c => c > startX + 1 && c < fin - 1), fin];
+            const segs: { x: number; w: number }[] = [];
             for (let k = 0; k < bordes.length - 1; k++) {
               const w = Math.round(bordes[k + 1] - bordes[k]);
-              if (w < 120) continue;
+              if (w > 0) segs.push({ x: Math.round(bordes[k]), w });
+            }
+            // un tramo de menos de 120 mm no es un módulo: se suma al vecino para que no queden huecos entre los módulos (los módulos van siempre unidos)
+            for (let i = 0; i < segs.length && segs.length > 1;) {
+              if (segs[i].w >= 120) { i++; continue; }
+              if (i > 0) segs[i - 1].w += segs[i].w;
+              else { segs[1].x = segs[0].x; segs[1].w += segs[0].w; }
+              segs.splice(i, 1);
+            }
+            segs.forEach(({ x: sx, w }) => {
+              if (w < 120) return;
               const template = MODULE_TEMPLATES.find(t => t.type === (isUpper ? 'UPPER' : 'LOWER') && t.width === w) || MODULE_TEMPLATES.find(t => t.type === (isUpper ? 'UPPER' : 'LOWER'))!;
               newModules.push({
-                ...template, uniqueId: Math.random().toString(36).substr(2, 9), wall: currentWall, positionX: Math.round(bordes[k]), width: w,
+                ...template, uniqueId: Math.random().toString(36).substr(2, 9), wall: currentWall, positionX: sx, width: w,
                 height: isUpper ? currentUpperModuleHeight : currentBaseModuleHeight, quantity: 1, doorType: 'vertical', configType: 'doors', hasPlateRack: false, drawerCount: 0,
               });
-            }
+            });
             return;
           }
 
@@ -2019,8 +2030,10 @@ export default function App() {
     //  · basurera: módulo de 450 mm pegado a la poceta
     //  · cubiertero: un bajo de cajones (450 a 900) lo más cerca de la estufa
     //  · platillero: el aéreo sobre la poceta; el platillero no se pasa del ancho del módulo − 40 mm (medidas de 50 a 90)
+    // Con boceto se respetan los módulos dibujados (regla del carpintero): ahí los herrajes no reacomodan nada, se asignan al módulo que ya trae el boceto
     const hc = acabados.herrajes;
-    if (cfg.id === 'cocinas' && !(cortesA && cortesA.length > 0) && (hc.condimentero || hc.basurera || hc.cubiertero || hc.platillero)) {
+    const conBoceto = !!(cortesA && cortesA.length > 0);
+    if (cfg.id === 'cocinas' && (hc.condimentero || hc.basurera || hc.cubiertero || hc.platillero)) {
       const COND_W = 150, BASURA_W = 450;
       const bajosA = () => newModules.filter(m => m.wall === 'A' && m.type === 'LOWER').sort((a, b) => a.positionX - b.positionX);
       const regular = (m: KitchenModule) => !m.isStoveCabinet && !m.isSinkCabinet && !m.isFridgeCabinet && !m.muebleHorno && !m.cornerArm && !m.depthOffset && !m.herraje && m.depth >= 60;
@@ -2044,7 +2057,7 @@ export default function App() {
         return true;
       };
 
-      if (hc.condimentero && estufaM) {
+      if (!conBoceto && hc.condimentero && estufaM) {
         const L = bajosA().find(m => pegados(m, estufaM)), R = bajosA().find(m => pegados(estufaM, m));
         const sirve = (m?: KitchenModule) => !!m && regular(m) && m.width - COND_W >= 300;
         const puedeIzq = sirve(L), puedeDer = sirve(R);
@@ -2070,7 +2083,7 @@ export default function App() {
           });
         }
       }
-      if (hc.basurera && pocetaM) {
+      if (!conBoceto && hc.basurera && pocetaM) {
         const vec = bajosA().filter(m => regular(m) && (pegados(m, pocetaM) || pegados(pocetaM, m)))
           .sort((a, b) => (estufaM ? Math.abs(b.positionX - estufaM.positionX) - Math.abs(a.positionX - estufaM.positionX) : 0)); // primero el lado contrario a la estufa
         const m = vec.find(v => ajustarAncho(v, BASURA_W));
@@ -2091,7 +2104,7 @@ export default function App() {
           }
         }
       }
-      if (hc.cubiertero) {
+      if (!conBoceto && hc.cubiertero) {
         const centro = estufaM ? estufaM.positionX + estufaM.width / 2 : wallA / 2;
         const m = bajosA().filter(x => regular(x) && x.width >= 450 && x.width <= 900).sort((a, b) => Math.abs(a.positionX + a.width / 2 - centro) - Math.abs(b.positionX + b.width / 2 - centro))[0];
         if (m) { m.herraje = 'cubiertero'; m.name = `Cubiertero ${Math.round(m.width)}mm`; m.configType = 'drawers'; m.drawerCount = 3; }
@@ -2139,6 +2152,34 @@ export default function App() {
         }
       });
       newModules.filter(m => m.isFridgeCabinet).forEach(m => { m.detailed = true; m.frontsLayout = m.width < 450 ? 'upper-door1' : 'upper-door2-h'; });
+    }
+
+    // Con boceto: cada herraje marcado se asigna al módulo dibujado que le corresponde (sin cambiar anchos ni frentes dibujados)
+    //  · condimentero: el módulo angosto (hasta 400 mm) pegado a la estufa · basurera: el de al lado de la poceta más cercano a 450 mm (±100)
+    //  · cubiertero: el módulo con cajones dibujados más cercano a la estufa
+    if (cfg.id === 'cocinas' && conBoceto && (hc.condimentero || hc.basurera || hc.cubiertero)) {
+      const faltan: string[] = [];
+      const bajos = newModules.filter(m => m.wall === 'A' && m.type === 'LOWER').sort((a, b) => a.positionX - b.positionX);
+      const regular = (m: KitchenModule) => !m.isStoveCabinet && !m.isSinkCabinet && !m.isFridgeCabinet && !m.muebleHorno && !m.cornerArm && !m.depthOffset && !m.herraje && m.depth >= 60;
+      const pegado = (a: KitchenModule, b: KitchenModule) => Math.abs(a.positionX + a.width - b.positionX) <= 2 || Math.abs(b.positionX + b.width - a.positionX) <= 2;
+      const estufaM = bajos.find(m => m.isStoveCabinet), pocetaM = bajos.find(m => m.isSinkCabinet);
+      const marcar = (m: KitchenModule, h: NonNullable<KitchenModule['herraje']>, nombre: string) => { m.herraje = h; m.name = `${nombre} ${Math.round(m.width)}mm`; };
+      if (hc.condimentero) {
+        const cand = estufaM ? bajos.filter(m => regular(m) && pegado(m, estufaM) && m.width <= 400) : [];
+        const lado = (m: KitchenModule) => (m.positionX < estufaM!.positionX ? 'izq' : 'der');
+        const c = (condLado !== 'auto' ? cand.find(m => lado(m) === condLado) : undefined) ?? cand.sort((a, b) => a.width - b.width)[0];
+        if (c) marcar(c, 'condimentero', 'Condimentero'); else faltan.push('Condimentero: el boceto no trae un módulo angosto (hasta 400 mm) pegado a la estufa.');
+      }
+      if (hc.basurera) {
+        const c = pocetaM ? bajos.filter(m => regular(m) && pegado(m, pocetaM) && Math.abs(m.width - 450) <= 100).sort((a, b) => Math.abs(a.width - 450) - Math.abs(b.width - 450))[0] : undefined;
+        if (c) marcar(c, 'basurera', 'Basurera'); else faltan.push('Basurera: ningún módulo junto a la poceta mide cerca de 450 mm.');
+      }
+      if (hc.cubiertero) {
+        const centro = estufaM ? estufaM.positionX + estufaM.width / 2 : wallA / 2;
+        const c = bajos.filter(m => regular(m) && m.frontsLayout === 'drawers').sort((a, b) => Math.abs(a.positionX + a.width / 2 - centro) - Math.abs(b.positionX + b.width / 2 - centro))[0];
+        if (c) marcar(c, 'cubiertero', 'Cubiertero'); else faltan.push('Cubiertero: el boceto no trae un módulo de cajones dibujado.');
+      }
+      if (faltan.length && !soloCalcular) window.alert('Herrajes que el boceto no permite acomodar (se respetan los módulos dibujados):\n\n• ' + faltan.join('\n• '));
     }
 
     // los módulos con herraje conservan lo suyo aunque el boceto traiga frentes por posición: el platillero lleva su rack, el cubiertero cajones, el condimentero y la basurera una puerta
