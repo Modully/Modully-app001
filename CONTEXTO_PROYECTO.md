@@ -484,3 +484,9 @@ Pendiente: las posiciones del cajonero (35, 445, 605), la gola media (330) y el 
 - **Proyectos** muestra un aviso con lo adelantado (`avanceSinGuardar` en `App.tsx`): sin sesión dice que se conserva y que podrá guardarlo al entrar; con sesión ofrece "Guardar mi avance en un proyecto" (el mismo diálogo de guardar sin aprobar). Al agregar un producto, con un avance abierto la opción principal es **Usar mi avance**; "Diseñar desde cero" y "Desde un boceto" quedan aparte y piden confirmar porque lo reemplazan.
 - En **Inicio**, "Crear desde cero" y "Empezar desde un boceto" preguntan antes de borrar un avance sin guardar: guardarlo primero en un proyecto, empezar de cero y borrarlo, o cancelar.
 - Las evidencias del boceto (fotos y notas) se guardan en el proyecto también desde el boceto guardado en el navegador (`evidenciasDeBosquejoGuardado`), aunque se haya refrescado la página.
+
+## Agua y desagüe unidos, campana 60/75/90, sección limpia y selector de cajonero con dibujos (2026-12-01)
+- **Agua y desagüe** son un solo dato en el listado del boceto ("Agua y desagüe (poceta)"): se corrige una vez y se aplica a los dos puntos. Si la lectura solo ve uno, `corregirLectura` (bocetoIA.ts) lo repite en el otro; si vienen acotados distintos, se respetan los dos.
+- **Campana**: ancho propio de 60, 75 o 90 cm (`ANCHOS_CAMPANA`, `anchoCampana` en App.tsx), nunca menor que la estufa, centrada sobre ella y sigue su posición. Con boceto, centrada en el módulo de la estufa.
+- **Sección A-A** (KitchenViewer3D.tsx): el panel es opaco y va por encima de las cotas y notas de la escena (regla CSS `[data-seccion]`).
+- **Selector de cajonero**: cada tipo se muestra con un dibujo de frente (`DibujoCajonero`) y su título; la descripción quedó como tooltip.

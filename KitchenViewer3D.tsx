@@ -3173,14 +3173,34 @@ export const CAJONEROS: { k: CajonTipo; titulo: string; detalle: string }[] = [
   { k: 'dos-altos', titulo: 'Dos cajones altos', detalle: 'Uno arriba y otro abajo, al ras de las puertas vecinas, con la gola media entre los dos.' },
   { k: 'pandos-alto', titulo: 'Dos pandos y un alto', detalle: 'Dos pandos sobre la gola media (2 mm de luz entre sus frentes) y un cajón alto abajo.' },
 ];
+/** Dibujo de frente de cada tipo de cajonero (proporciones del despiece: gola media de 30, 2 mm entre pandos) */
+const DibujoCajonero: React.FC<{ tipo: CajonTipo }> = ({ tipo }) => {
+  const W = 56, H = 52, top = 3, alto = 46, gola = 3, h = (alto - gola) / 2; // el mismo cuerpo para los tres
+  const fr = (y: number, hh: number, k: string, punteada = false) => (
+    <g key={k}>
+      <rect x={4} y={y} width={W - 8} height={hh} rx={1} fill="#fff" stroke="#334155" strokeWidth={1.2} />
+      <line x1={W / 2 - 7} y1={y + 3.5} x2={W / 2 + 7} y2={y + 3.5} stroke="#64748b" strokeWidth={1.6} strokeLinecap="round" />
+      {punteada && <line x1={6} y1={y + hh * 0.62} x2={W - 6} y2={y + hh * 0.62} stroke="#94a3b8" strokeWidth={0.8} strokeDasharray="2 2" />}
+    </g>
+  );
+  const pando = (h - 0.4) / 2;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} width={56} height={52} className="shrink-0" aria-hidden>
+      <rect x={1.5} y={top - 1.5} width={W - 3} height={alto + 3} rx={1.5} fill="#e2e8f0" stroke="#64748b" strokeWidth={1} />
+      {tipo === 'pandos-alto'
+        ? <>{fr(top, pando, 'p1')}{fr(top + pando + 0.4, pando, 'p2')}{fr(top + h + gola, h, 'a')}</>
+        : <>{fr(top, h, 'u', tipo === 'estandar')}{fr(top + h + gola, h, 'l')}</>}
+    </svg>
+  );
+};
 /** Pregunta qué tipo de cajonero lleva el módulo (aparece al elegir "Cajones") */
 const ElegirCajonero: React.FC<{ actual?: CajonTipo; onElegir: (t: CajonTipo) => void; onAtras: () => void }> = ({ actual, onElegir, onAtras }) => (
   <div className="space-y-1.5">
     <div className="text-[12px] font-black text-slate-800">¿Qué tipo de cajonero?</div>
     {CAJONEROS.map(c => (
-      <button key={c.k} onClick={() => onElegir(c.k)} className={`w-full text-left rounded-lg border-2 px-2 py-1.5 transition-colors ${actual === c.k ? 'bg-indigo-50 border-indigo-500' : 'bg-white border-slate-200 hover:border-indigo-400'}`}>
+      <button key={c.k} onClick={() => onElegir(c.k)} title={c.detalle} className={`w-full flex items-center gap-2.5 text-left rounded-lg border-2 px-2 py-1.5 transition-colors ${actual === c.k ? 'bg-indigo-50 border-indigo-500' : 'bg-white border-slate-200 hover:border-indigo-400'}`}>
+        <DibujoCajonero tipo={c.k} />
         <div className="text-[11px] font-black text-slate-900">{c.titulo}</div>
-        <div className="text-[10px] font-semibold text-slate-500 leading-tight">{c.detalle}</div>
       </button>
     ))}
     <button className="w-full py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black" onClick={onAtras}>Volver</button>
