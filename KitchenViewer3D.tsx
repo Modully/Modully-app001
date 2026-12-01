@@ -791,7 +791,7 @@ const CorteFrontal: React.FC<{
       ly.push(y); ultimo = y;
     });
     return (
-      <div data-overlay className="select-none rounded-xl bg-white/95 border border-slate-300 shadow-lg" style={{ position: 'absolute', ...(lado === 'der' ? { right: pp.r } : { left: pp.r + 58 }), top: pp.t, width: W, height: H, pointerEvents: 'auto' }} onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+      <div data-overlay data-seccion className="select-none rounded-xl bg-white border border-slate-300 shadow-lg" style={{ position: 'absolute', ...(lado === 'der' ? { right: pp.r } : { left: pp.r + 58 }), top: pp.t, width: W, height: H, pointerEvents: 'auto' }} onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
         <svg width={W} height={H} style={{ position: 'absolute', inset: 0 }}>
           <line x1={14} y1={piso} x2={W - 14} y2={piso} stroke="#334155" strokeWidth={1.4} />
           <line x1={14} y1={Y(spaceHeight)} x2={Wx + 14} y2={Y(spaceHeight)} stroke="#94a3b8" strokeWidth={1} strokeDasharray="6 3 1 3" />
@@ -5439,7 +5439,7 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
       </Canvas>
 
       {/* Los formularios de módulo (largo, ancho, alto, frente…) van siempre por encima de las notas, botones y cotas de la escena: el contenedor que les pone Html no admite z-index */}
-      <style>{'div:has(> div > [data-module-editor]) { z-index: 900 !important; }'}</style>
+      <style>{'div:has(> div > [data-module-editor]) { z-index: 900 !important; } div:has(> div > [data-seccion]) { z-index: 880 !important; }'}</style>
 
       {/* Esquinero en L: con dos módulos elegidos (clic + Shift + clic) se pueden unir; un esquinero elegido se puede separar */}
       {!measureMode && (() => {

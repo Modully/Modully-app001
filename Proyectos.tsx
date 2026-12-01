@@ -63,7 +63,9 @@ export const Proyectos: React.FC<{
   disenoVacio: (seccion: SectionId) => unknown;   // diseño en blanco del producto (valores normales, sin nada del diseño anterior)
   hayDisenoAbierto: boolean;                      // hay un diseño con módulos abierto: se puede agregar tal cual
   onEmpezar: (modo: 'cero' | 'boceto', producto: ProductoActivo, seccion: SectionId) => void; // empezar un producto de cero o desde un boceto
-}> = ({ seccion, diseñoActual, documentos, nuevoTrigger, onProductoActivo, onAbrir, disenoVacio, hayDisenoAbierto, onEmpezar }) => {
+  avance?: { producto: string; modulos: number; boceto: boolean } | null; // lo que se adelantó sin guardar en un proyecto (con o sin sesión)
+  onGuardarAvance?: () => void;                    // abre el diálogo para guardar ese avance en un proyecto
+}> = ({ seccion, diseñoActual, documentos, nuevoTrigger, onProductoActivo, onAbrir, disenoVacio, hayDisenoAbierto, onEmpezar, avance, onGuardarAvance }) => {
   const clienteInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!nuevoTrigger) return;
@@ -96,9 +98,20 @@ export const Proyectos: React.FC<{
 
   if (!nubeConfigurada) return <div className="text-sm font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-2xl p-4">Falta configurar Supabase en el archivo .env.local.</div>;
   if (!listo) return <div className="text-sm font-medium text-slate-400">Cargando…</div>;
+  // lo adelantado sin cuenta ni proyecto no se pierde: queda en este navegador y, al entrar, se guarda en un proyecto con un clic
+  const bannerAvance = avance ? (
+    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+      <div className="min-w-0 mr-auto">
+        <div className="text-sm font-semibold text-amber-900">Tienes un avance sin guardar en un proyecto</div>
+        <div className="text-xs text-amber-800">{avance.producto}{avance.modulos > 0 ? ` con ${avance.modulos} ${avance.modulos === 1 ? 'módulo' : 'módulos'}` : ''}{avance.boceto ? `${avance.modulos > 0 ? ' y' : ' con'} tu boceto y sus notas` : ''}. {sesion ? 'Guárdalo para no perderlo.' : 'Se conserva en este navegador; cuando entres con tu cuenta podrás guardarlo en un proyecto.'}</div>
+      </div>
+      {sesion && onGuardarAvance && <button onClick={onGuardarAvance} className="rounded-xl px-4 py-2 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white transition-colors">Guardar mi avance en un proyecto</button>}
+    </div>
+  ) : null;
   if (!sesion) return (
     <div className="space-y-3">
-      <p className="text-sm text-slate-500 max-w-md">Entra con tu cuenta para guardar tus diseños por proyecto y abrirlos desde cualquier computador.</p>
+      {bannerAvance}
+      <p className="text-sm text-slate-500 max-w-md">Entra con tu cuenta para guardar tus diseños por proyecto y abrirlos desde cualquier computador. Lo que ya adelantaste no se borra al entrar.</p>
       <Acceso />
     </div>
   );
@@ -110,6 +123,7 @@ export const Proyectos: React.FC<{
         <span>Sesión: <span className="font-semibold text-slate-900">{sesion.user.email}</span></span>
         <button onClick={() => salir()} className="rounded-xl px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium transition-colors">Salir</button>
       </div>
+      {bannerAvance}
       {viendo && <VisorDocumento doc={viendo} onCerrar={() => setViendo(null)} />}
       {confirmar && (
         <div className="fixed inset-0 z-[300] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setConfirmar(null)}>
@@ -219,16 +233,21 @@ export const Proyectos: React.FC<{
               <label className="block"><span className="text-xs font-medium text-slate-600 block mb-1">Cantidad</span>
                 <input type="number" min={1} max={999} value={nuevoProd.cantidad} onChange={e => setNuevoProd(x => ({ ...x, cantidad: Math.max(1, Math.min(999, parseInt(e.target.value, 10) || 1)) }))} className={campo} /></label>
               <div className="col-span-2 md:col-span-4 flex flex-wrap gap-2 pt-1">
-                {/* el producto nuevo parte en blanco: no copia nada del diseño que estaba abierto */}
-                {([['cero', 'Diseñar desde cero'], ['boceto', 'Desde un boceto']] as const).map(([modo, t], i) => (
-                  <button key={modo} type="button" onClick={() => intentar(async () => {
+                {/* con un avance abierto (adelantado antes de entrar o de elegir proyecto), lo principal es guardarlo aquí; empezar otro lo reemplaza y se confirma */}
+                {hayDisenoAbierto && <button className="rounded-xl px-4 py-2 text-sm font-medium bg-slate-900 hover:bg-slate-800 text-white transition-colors" title="Guarda en este proyecto lo que ya adelantaste (con tu boceto y sus notas)">Usar mi avance</button>}
+                {([['cero', 'Diseñar desde cero'], ['boceto', 'Desde un boceto']] as const).map(([modo, t], i) => {
+                  const crear = () => intentar(async () => {
                     const nombre = nuevoProd.nombre.trim() || SECTIONS[seccion].name;
                     const d = await guardarDiseno(proyecto.id, seccion, nombre, disenoVacio(seccion), undefined, { cantidad: nuevoProd.cantidad, ubicacion: nuevoProd.ubicacion.trim() });
                     setNuevoProd({ nombre: '', ubicacion: '', cantidad: 1 }); setDisenos(await listarDisenos(proyecto.id)); await cargar();
                     onEmpezar(modo, { id: d.id, nombre, proyectoId: proyecto.id, cliente: proyecto.cliente }, seccion);
-                  })} className={`rounded-xl px-4 py-2 text-sm font-medium transition-colors ${i === 0 ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-slate-50 border border-slate-200 text-slate-800'}`}>{t}</button>
-                ))}
-                {hayDisenoAbierto && <button className="rounded-xl px-4 py-2 text-sm font-medium bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 transition-colors" title="Copia el diseño que tienes abierto ahora en la app">Usar el diseño abierto</button>}
+                  });
+                  return (
+                    <button key={modo} type="button"
+                      onClick={() => (hayDisenoAbierto ? pedir('Tienes un avance sin guardar. Empezar otro producto lo reemplaza en pantalla. ¿Seguir sin guardarlo?', crear) : crear())}
+                      className={`rounded-xl px-4 py-2 text-sm font-medium transition-colors ${i === 0 && !hayDisenoAbierto ? 'bg-slate-900 hover:bg-slate-800 text-white' : 'bg-white hover:bg-slate-50 border border-slate-200 text-slate-800'}`}>{t}</button>
+                  );
+                })}
               </div>
             </form>
 

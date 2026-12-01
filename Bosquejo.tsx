@@ -239,6 +239,12 @@ function checklist(d: DatosBosquejo, q: ProductoLeido | undefined, ed: string[],
     const editado = ed.includes(clave);
     out.push({ clave, titulo, estado: editado && estado !== 'opcional' ? 'ok' : editado ? 'ok' : estado, valor: editado ? `${valor} · editado` : valor, editor });
   };
+  // el agua y el desagüe son un solo punto de adecuación (el de la poceta): se corrige una vez y se aplica a los dos
+  const aguaDesague = (titulo: string) => {
+    const p = d.desague ?? d.agua, distintos = !!d.agua && !!d.desague && (d.agua.muro !== d.desague.muro || d.agua.dist !== d.desague.dist);
+    dato('agua', titulo, p ? 'ok' : 'falta', !p ? 'no se ven el agua ni el desagüe' : distintos ? `agua ${punto(d.agua)} · desagüe ${punto(d.desague)}` : punto(p),
+      <PuntoEd p={p} onChange={n => upd(x => ({ ...x, agua: n, desague: n }), 'agua')} />);
+  };
   const textoModulos = (clave: string) => (
     <label className="block max-w-md"><span className="text-[9px] font-black text-slate-400 uppercase block mb-1">Anchos de izquierda a derecha (mm)</span>
       <input key={d.modulos.join('+')} defaultValue={d.modulos.join(' + ')} placeholder="Vacío = la app los reparte"
@@ -305,8 +311,7 @@ function checklist(d: DatosBosquejo, q: ProductoLeido | undefined, ed: string[],
           <datalist id="colores-catalogo">{CATALOGO.map(c => <option key={c.nombre} value={c.nombre} />)}</datalist>
         </div>);
     }
-    dato('agua', 'Agua', d.agua ? 'ok' : 'falta', d.agua ? punto(d.agua) : 'no se ve el punto de agua', <PuntoEd p={d.agua} onChange={p => upd(x => ({ ...x, agua: p }), 'agua')} />);
-    dato('desague', 'Desagüe (poceta)', d.desague ? 'ok' : 'falta', d.desague ? punto(d.desague) : 'no se ve el desagüe', <PuntoEd p={d.desague} onChange={p => upd(x => ({ ...x, desague: p }), 'desague')} />);
+    aguaDesague('Agua y desagüe (poceta)');
     dato('luz', 'Electricidad', d.electricidad?.length ? 'ok' : 'falta', d.electricidad?.length ? d.electricidad.map(punto).join(' · ') : 'no se ven tomas ni puntos eléctricos',
       <div className="space-y-2">
         {(d.electricidad ?? []).map((p, i) => <PuntoEd key={i} p={p} onChange={n => upd(x => ({ ...x, electricidad: n ? (x.electricidad ?? []).map((y, j) => (j === i ? n : y)) : (x.electricidad ?? []).filter((_, j) => j !== i) }), 'luz')} />)}
@@ -327,8 +332,7 @@ function checklist(d: DatosBosquejo, q: ProductoLeido | undefined, ed: string[],
         <button onClick={() => upd(x => ({ ...x, electricidad: [...(x.electricidad ?? []), { muro: 'A', dist: 1000 }] }), 'luz')} className="text-[11px] font-black text-indigo-700">+ Agregar punto</button>
       </div>);
   } else if (d.producto === 'bano') {
-    dato('agua', 'Agua', d.agua ? 'ok' : 'falta', d.agua ? punto(d.agua) : 'no se ve el punto de agua', <PuntoEd p={d.agua} onChange={p => upd(x => ({ ...x, agua: p }), 'agua')} />);
-    dato('desague', 'Desagüe', d.desague ? 'ok' : 'falta', d.desague ? punto(d.desague) : 'no se ve el desagüe', <PuntoEd p={d.desague} onChange={p => upd(x => ({ ...x, desague: p }), 'desague')} />);
+    aguaDesague('Agua y desagüe');
     dato('detalle', 'Qué lleva el mueble', detalleLeido ? 'ok' : 'falta', detalleLeido ? 'puertas y cajones leídos (ver detalle)' : 'no se leyeron puertas ni cajones');
   }
   if (!puerta) dato('fondo', 'Fondo', q?.fondo ? 'ok' : 'opcional', q?.fondo ? `${fmt(q.fondo)} mm` : 'el normal del producto');
@@ -505,6 +509,14 @@ let bosquejoDescartado = false; // tras borrar, el que se está cerrando no vuel
 export const borrarBosquejoGuardado = () => { bosquejoDescartado = true; try { localStorage.removeItem(CLAVE_BOSQUEJO); localStorage.removeItem(CLAVE_BOSQUEJO_HAY); } catch { /* sin almacenamiento */ } };
 export const hayBosquejoGuardado = (): boolean => { try { return localStorage.getItem(CLAVE_BOSQUEJO_HAY) === '1'; } catch { return false; } };
 const leerBosquejoGuardado = (): any => { try { const r = localStorage.getItem(CLAVE_BOSQUEJO); return r ? JSON.parse(r) : null; } catch { return null; } };
+/** Fotos y notas del boceto guardado en el navegador (para guardarlas como evidencias del proyecto aunque se haya refrescado la página) */
+export const evidenciasDeBosquejoGuardado = (): EvidenciasBoceto | null => {
+  const g = leerBosquejoGuardado();
+  if (!g) return null;
+  const fotos: string[] = Array.isArray(g.fotos) ? g.fotos.map((f: { vista?: string }) => f.vista).filter((v: unknown): v is string => typeof v === 'string' && v.length > 0) : [];
+  const notas: string = typeof g.pistas?.notas === 'string' ? g.pistas.notas : '';
+  return fotos.length || notas.trim() ? { fotos, notas } : null;
+};
 
 export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo, foto?: string, evidencias?: EvidenciasBoceto) => void }> = ({ actual, onCrear }) => {
   const [g0] = useState(leerBosquejoGuardado);

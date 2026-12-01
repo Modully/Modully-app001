@@ -478,3 +478,9 @@ Pendiente: las posiciones del cajonero (35, 445, 605), la gola media (330) y el 
 - Los frentes miden lo mismo que las puertas vecinas (alto − 30 con mesón sin nariz) y se parten con `FRONT_DRAWER_GAP` (30) donde va la gola media; la gola superior queda arriba. Los cajones abren con su frente (`aperturasDeFrentes`).
 - **Biblioteca de módulos → Muebles inferiores:** los tres cajoneros en 600 y en 900 mm; en "Mis módulos", con frente de cajones, se elige el tipo (`ModuloEspecial.cajonTipo`). La vista previa (`PreviaModulo.tsx`) muestra los frentes de cada tipo.
 - Pendiente: el despiece de las golas y las medidas de los cajones se calculan para el bajo de 800 mm (la gola media a 330); con otros altos de bajo habría que derivarlas del alto del frente.
+
+### El avance sin guardar no se pierde al entrar a la cuenta (2026-11-30)
+- Quien empieza a diseñar (desde cero o desde un boceto) sin haber entrado a la cuenta conserva su avance: el diseño y el boceto (fotos, lectura y notas) viven en el navegador (`modully-borrador-v1`, `modully-bosquejo-v1`) y no los toca ni el inicio de sesión ni un refresco (por ejemplo al volver del correo de confirmación).
+- **Proyectos** muestra un aviso con lo adelantado (`avanceSinGuardar` en `App.tsx`): sin sesión dice que se conserva y que podrá guardarlo al entrar; con sesión ofrece "Guardar mi avance en un proyecto" (el mismo diálogo de guardar sin aprobar). Al agregar un producto, con un avance abierto la opción principal es **Usar mi avance**; "Diseñar desde cero" y "Desde un boceto" quedan aparte y piden confirmar porque lo reemplazan.
+- En **Inicio**, "Crear desde cero" y "Empezar desde un boceto" preguntan antes de borrar un avance sin guardar: guardarlo primero en un proyecto, empezar de cero y borrarlo, o cancelar.
+- Las evidencias del boceto (fotos y notas) se guardan en el proyecto también desde el boceto guardado en el navegador (`evidenciasDeBosquejoGuardado`), aunque se haya refrescado la página.

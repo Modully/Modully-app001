@@ -24,7 +24,7 @@ import { listaDePiezas, exportarListadoDeCorte, bordesDeCanto, archivoListadoDeC
 import { Optimizador } from './PanelLaminas';
 import { PlanosEnsamble } from './PlanosEnsamble';
 import { RenderVista } from './RenderVista';
-import { Bosquejo, borrarBosquejoGuardado, hayBosquejoGuardado, MIN_ESTUFA_POCETA, DatosBosquejo, EvidenciasBoceto, tramoModulos, anchosFila, anchoComun, estrategiaPorAncho, HOLGURA_MURO } from './Bosquejo';
+import { Bosquejo, borrarBosquejoGuardado, hayBosquejoGuardado, evidenciasDeBosquejoGuardado, MIN_ESTUFA_POCETA, DatosBosquejo, EvidenciasBoceto, tramoModulos, anchosFila, anchoComun, estrategiaPorAncho, HOLGURA_MURO } from './Bosquejo';
 import { Inicio } from './Inicio';
 import { EsquemaModulos, EsquemaCorredera, Foco } from './EsquemaModulos';
 import { VistaLateral, TramoAltura } from './VistaLateral';
@@ -54,6 +54,9 @@ import { buildBoxes, fitRows, boxesToJSON, armUpperOrigin, findCollisions, LOWER
 // Constantes de diseño técnico
 const HOOD_GAP = 650;       // Espacio específico para la campana (65cm)
 const HOOD_SHORTEN = 85;    // El mueble sobre campana es 8.5cm más corto (regla validada)
+const ANCHOS_CAMPANA = [600, 750, 900]; // la campana se vende en 60, 75 y 90 cm
+/** Ancho válido de la campana: uno de los tres comerciales y nunca menor que la estufa que cubre */
+const anchoCampana = (w: number, estufa: number) => (ANCHOS_CAMPANA.includes(w) && w >= estufa ? w : ANCHOS_CAMPANA.find(a => a >= Math.max(w, estufa)) ?? 900);
 // LOWER_DEPTH, UPPER_DEPTH, CORNER_BLIND_OFFSET y TOP_MARGIN viven en boxes.ts (fuente única de la geometría)
 const INDUCTION_THICKNESS = 4; // Espesor visual de la estufa de inducción en mm
 
@@ -2370,10 +2373,11 @@ export default function App() {
       docs.push({ tipo: 'planos', nombre: `Planos_${base}.html`, archivo: new Blob([htmlPlanos(boxes, { lineType, faceColor }, nombre, cliente)], { type: 'text/html' }) });
     }
     // evidencias del boceto: cada foto y las notas
-    if (nuevo && (evidenciasBoceto?.fotos.length || fotoBoceto)) {
-      const fotosB = evidenciasBoceto?.fotos.length ? evidenciasBoceto.fotos : [fotoBoceto!];
-      fotosB.forEach((f, i) => docs.push({ tipo: 'boceto', nombre: `Boceto_${base}${i ? `_${i + 1}` : ''}.jpg`, archivo: archivoDeDataURL(f) }));
-      if (evidenciasBoceto?.notas) docs.push({ tipo: 'notas', nombre: `Notas_boceto_${base}.txt`, archivo: new Blob([evidenciasBoceto.notas], { type: 'text/plain;charset=utf-8' }) });
+    // (si se refrescó la página o se entró a la cuenta después, las evidencias salen del boceto guardado en el navegador: el avance no se pierde)
+    const evid: EvidenciasBoceto | null = evidenciasBoceto?.fotos.length ? evidenciasBoceto : fotoBoceto ? { fotos: [fotoBoceto], notas: evidenciasBoceto?.notas ?? '' } : evidenciasDeBosquejoGuardado();
+    if (nuevo && evid && (evid.fotos.length || evid.notas.trim())) {
+      evid.fotos.forEach((f, i) => docs.push({ tipo: 'boceto', nombre: `Boceto_${base}${i ? `_${i + 1}` : ''}.jpg`, archivo: archivoDeDataURL(f) }));
+      if (evid.notas.trim()) docs.push({ tipo: 'notas', nombre: `Notas_boceto_${base}.txt`, archivo: new Blob([evid.notas], { type: 'text/plain;charset=utf-8' }) });
     }
     return docs;
   };
@@ -2463,6 +2467,20 @@ export default function App() {
     aprobadoAlAbrir.current = !!prod.aprobado;
     setFotoBoceto(null);
     setActiveTab('design');
+  };
+  // Avance sin guardar en un proyecto: lo que se adelantó (diseño con módulos o boceto), con o sin sesión. Empezar otro lo borraría, así que antes se pregunta.
+  const avanceSinGuardar = !productoActivo && (labeledModules.length > 0 || hayBosquejoGuardado());
+  const [pendienteNuevo, setPendienteNuevo] = useState<'cero' | 'boceto' | null>(null);
+  const iniciarBocetoNuevo = () => { empezarBosquejoNuevo(); setActiveTab('bosquejo'); };
+  const iniciarDesdeCero = () => {
+    empezarBosquejoNuevo();
+    limpiarDisenoAnterior(section);
+    setFotoBoceto(null);
+    setEvidenciasBoceto(null);
+    applySnapshot(makeSectionDefaults(section));
+    bumpHistory();
+    setActiveTab('design');
+    setIsWorkspaceModalOpen(true);
   };
   // Boceto nuevo: se borra el boceto guardado (foto, lectura y notas) y la pantalla de Boceto arranca vacía. Mientras se trabaja el proyecto, el boceto sigue en su lugar.
   const [bosquejoKey, setBosquejoKey] = useState(0);
@@ -2578,7 +2596,7 @@ export default function App() {
       }
       if (a.type === 'sink') return pocetaB ? { ...a, active: true, wall: 'A', distance: pocetaB.x + Math.max(0, (pocetaB.w - Math.min(a.width, pocetaB.w - 50)) / 2), width: Math.min(a.width, pocetaB.w - 50), space: pocetaB.w } : d.desague ? { ...a, active: true, wall: d.desague.muro, distance: enModulo(d.desague, a.width).distance } : { ...a, active: false };
       if (a.type === 'stove') return estufaB ? { ...a, active: true, wall: 'A', distance: estufaB.x, width: 600 } : d.gas ? { ...a, active: true, wall: d.gas.muro, ...enModulo(d.gas, 600), width: 600 } : { ...a, active: false };
-      if (a.type === 'hood-under') return campanaA && (estufaB || d.gas) && d.campana ? { ...a, active: true, wall: 'A', distance: campanaA.x, width: 600 } : d.gas && d.campana ? { ...a, active: true, wall: d.gas.muro, ...enModulo(d.gas, 600), width: 600 } : { ...a, active: false };
+      if (a.type === 'hood-under') return campanaA && (estufaB || d.gas) && d.campana ? { ...a, active: true, wall: 'A', distance: Math.max(0, Math.round(campanaA.x + (campanaA.w - 600) / 2)), width: 600 } : d.gas && d.campana ? { ...a, active: true, wall: d.gas.muro, ...enModulo(d.gas, 600), width: 600 } : { ...a, active: false };
       if (a.type === 'fridge') {
         if (d.nevera === 'no') return { ...a, active: false };
         // espacio de la nevera: el del boceto (o el primer/último módulo); la nevera, con su ancho y alto reales, va centrada en él
@@ -4736,7 +4754,7 @@ export default function App() {
       const est = prev.find(a => a.type === 'stove');
       const encenderCampana = type === 'stove' && est && !est.active;
       return prev.map(a => (a.type === type ? { ...a, active: !a.active }
-        : encenderCampana && a.type === 'hood-under' ? { ...a, active: true, wall: est!.wall, distance: est!.distance, width: est!.width } : a));
+        : encenderCampana && a.type === 'hood-under' ? { ...a, active: true, wall: est!.wall, distance: est!.distance, width: anchoCampana(a.width, est!.width) } : a));
     });
   };
   // La campana sigue a la estufa y el lavavajillas va pegado a la poceta, del lado que se pidió
@@ -4745,7 +4763,11 @@ export default function App() {
       const est = prev.find(a => a.type === 'stove' && a.active), poc = prev.find(a => a.type === 'sink' && a.active);
       let cambio = false;
       const next = prev.map(a => {
-        if (a.type === 'hood-under' && a.active && est && (a.wall !== est.wall || a.distance !== est.distance || a.width !== est.width)) { cambio = true; return { ...a, wall: est.wall, distance: est.distance, width: est.width }; }
+        if (a.type === 'hood-under' && a.active && est) {
+          // la campana mide 60, 75 o 90 (nunca menos que la estufa) y queda centrada sobre ella
+          const w = anchoCampana(a.width, est.width), d = Math.max(0, Math.round(est.distance + est.width / 2 - w / 2));
+          if (a.wall !== est.wall || a.distance !== d || a.width !== w) { cambio = true; return { ...a, wall: est.wall, distance: d, width: w }; }
+        }
         if (a.type === 'dishwasher' && a.active && poc && poc.wall !== 'Island') {
           const ini = poc.space ? poc.distance - (poc.space - poc.width) / 2 : poc.distance, ancho = poc.space ?? Math.max(600, poc.width);
           const d = Math.max(0, (a.lado ?? 'der') === 'der' ? ini + ancho : ini - a.width);
@@ -5090,7 +5112,14 @@ export default function App() {
                             <div className="rounded-xl bg-white/70 border border-slate-200 px-2.5 py-1.5 space-y-1">
                               <div className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Medidas del equipo</div>
                               <div className="flex items-end gap-2">
-                                {esEquipoTorre(app.type) ? (
+                                {app.type === 'hood-under' ? (
+                                  <div className="flex flex-col gap-0.5 text-[9px] font-bold text-slate-400">Ancho (cm)
+                                    <span className="flex gap-0.5">{ANCHOS_CAMPANA.map(w => {
+                                      const est = appliances.find(a => a.type === 'stove' && a.active);
+                                      const corta = !!est && w < est.width; // no cubre la estufa
+                                      return <button key={w} type="button" disabled={corta} title={corta ? 'No cubre la estufa' : `Campana de ${w / 10} cm, centrada sobre la estufa`} onClick={() => updateApplianceProp('hood-under', 'width', w)} className={`${chip(app.width === w)} disabled:opacity-40`}>{w / 10}</button>;
+                                    })}</span></div>
+                                ) : esEquipoTorre(app.type) ? (
                                   <div className="text-[11px] font-bold text-slate-700">{app.width} × {app.height} × {app.depth} mm
                                     <div className="text-[9px] font-bold text-slate-400">{app.donde === 'mueble' ? (app.type === 'oven' ? 'Hueco de 600 × 590 · en su mueble' : 'Hueco de 560-568 × 460 · en su mueble') : app.type === 'oven' ? 'Hueco de 600 × 590 · la torre pasa a 630 de ancho' : 'Hueco de 560-568 × 460'}</div></div>
                                 ) : (
@@ -5203,6 +5232,27 @@ export default function App() {
   return (
     <div className="flex flex-col h-full bg-slate-50 overflow-hidden">
       {isSuggesting && <LoadingOverlay message={suggestMessage} />}
+      {pendienteNuevo && (
+        <div className="fixed inset-0 z-[300] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setPendienteNuevo(null)}>
+          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xl p-5 max-w-sm w-full space-y-3" onClick={e => e.stopPropagation()}>
+            <div>
+              <div className="text-sm font-semibold text-slate-900">Tienes un avance sin guardar</div>
+              <div className="text-xs text-slate-500 mt-0.5">{SECTIONS[section].name}{labeledModules.length > 0 ? ` con ${labeledModules.length} módulos` : ''}{hayBosquejoGuardado() ? `${labeledModules.length > 0 ? ' y' : ' con'} tu boceto` : ''}. Empezar {pendienteNuevo === 'cero' ? 'un diseño nuevo' : 'un boceto nuevo'} lo borra.</div>
+            </div>
+            <button className="w-full text-left rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 px-4 py-3 transition-colors"
+              onClick={() => { setPendienteNuevo(null); setActiveTab('proyectos'); }}>
+              <div className="text-sm font-semibold text-slate-900">Guardarlo primero en un proyecto</div>
+              <div className="text-xs text-slate-500">Te llevo a Proyectos (entra con tu cuenta si aún no lo has hecho).</div>
+            </button>
+            <button className="w-full text-left rounded-xl border border-slate-200 hover:border-rose-300 hover:bg-rose-50/50 px-4 py-3 transition-colors"
+              onClick={() => { const m = pendienteNuevo; setPendienteNuevo(null); if (m === 'cero') iniciarDesdeCero(); else iniciarBocetoNuevo(); }}>
+              <div className="text-sm font-semibold text-slate-900">Empezar de cero y borrar mi avance</div>
+              <div className="text-xs text-slate-500">No se puede deshacer.</div>
+            </button>
+            <button className="text-xs font-medium text-slate-500 hover:text-slate-800" onClick={() => setPendienteNuevo(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
       {aprobando === 'dialogo' && <DialogoAprobar seccion={section} nombreInicial={nombreAprobar} soloGuardar={soloGuardar} onCerrar={() => { setAprobando(null); setNombreAprobar(undefined); setSoloGuardar(false); }}
         onListo={p => {
           setNombreAprobar(undefined); setAprobando(null);
@@ -7399,7 +7449,9 @@ export default function App() {
                 onAbrir={abrirProductoGuardado}
                 disenoVacio={s => makeSectionDefaults(s)}
                 hayDisenoAbierto={labeledModules.length > 0}
-                onEmpezar={empezarProducto} />
+                onEmpezar={empezarProducto}
+                avance={avanceSinGuardar ? { producto: SECTIONS[section].name, modulos: labeledModules.length, boceto: hayBosquejoGuardado() } : null}
+                onGuardarAvance={() => { setSoloGuardar(true); setAprobando('dialogo'); }} />
               <div className="pt-2">
                 <Biblioteca recargar={bibRecargar} onUsar={(sec, datos, nombre) => abrirDeBiblioteca(sec, datos, nombre)} onAbrir={(sec, datos) => abrirDeBiblioteca(sec, datos)} />
               </div>
@@ -7416,17 +7468,8 @@ export default function App() {
                 onProducto={id => switchSection(id)}
                 onAbrirCategoria={id => { switchSection(id); setActiveTab('design'); }}
                 onFase={f => setActiveTab(f)}
-                onNuevoBoceto={() => { empezarBosquejoNuevo(); setActiveTab('bosquejo'); }}
-                onCrearDesdeCero={() => {
-                  empezarBosquejoNuevo();
-                  limpiarDisenoAnterior(section);
-                  setFotoBoceto(null);
-                  setEvidenciasBoceto(null);
-                  applySnapshot(makeSectionDefaults(section));
-                  bumpHistory();
-                  setActiveTab('design');
-                  setIsWorkspaceModalOpen(true);
-                }}
+                onNuevoBoceto={() => (avanceSinGuardar ? setPendienteNuevo('boceto') : iniciarBocetoNuevo())}
+                onCrearDesdeCero={() => (avanceSinGuardar ? setPendienteNuevo('cero') : iniciarDesdeCero())}
                 onIrProyectos={() => setActiveTab('proyectos')}
                 onAbrirProyecto={abrirProductoGuardado}
                 avance={{

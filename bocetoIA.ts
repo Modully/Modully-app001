@@ -116,7 +116,7 @@ VISTA SUPERIOR (PLANTA):
 - Dos muros dibujados en esquina forman una L: forma = L_SHAPE; el brazo es "left" si el muro que baja está a la izquierda y "right" si está a la derecha.
 - En una FOTO (o dibujo en perspectiva) de un rincón, el muro del fondo (el que se ve de frente, con la nevera o la estufa) es el muro A; el brazo es el otro muro que sale de ese rincón hacia quien mira: "left" si ese muro queda a la izquierda de la imagen, "right" si queda a la derecha. No lo confundas con el lado donde está la nevera.
 - Las distancias del gas, el agua y la electricidad se miden desde el 0 a lo largo del muro donde se dibujó el punto: si la línea del punto sale del muro de arriba es el muro A; si sale del muro lateral, es B o C.
-- El agua y el desagüe son puntos distintos: no copies uno en el otro. Si solo se dibuja el agua, desague = null.
+- El agua y el desagüe de la poceta (o del lavamanos) son el mismo punto de adecuación: si el dibujo solo marca uno de los dos, repite el mismo punto en el otro (agua y desague con la misma distancia). Si están acotados con distancias distintas, respeta cada una.
 - Los sombreados con rayitas en las esquinas o en los extremos son muros o columnas de ahí; no los uses para decidir muroIzq o muroDer si el dibujo es una planta con dos muros en L.`;
 
 const textoPistas = (p: Pistas, nImagenes: number): string => {
@@ -162,7 +162,10 @@ export function corregirLectura(q: ProductoLeido, pistas: Pistas): ProductoLeido
     if (pistas.unidades === 'auto' && p.dist < 400 && largo(p.muro) >= 1500) { enCm.add(nombre); return { ...p, dist: p.dist * 10 }; }
     return p;
   };
-  const gas = unidades(q.gas, 'Gas'), agua = unidades(q.agua, 'Agua'), desague = unidades(q.desague, 'Desagüe');
+  const gas = unidades(q.gas, 'Gas');
+  // agua y desagüe son un solo punto (el de la poceta): si solo se leyó uno, el otro lo repite
+  const agua0 = unidades(q.agua, 'Agua'), desague0 = unidades(q.desague, 'Desagüe');
+  const agua = agua0 ?? desague0, desague = desague0 ?? agua0;
   const electricidad = q.electricidad.map(p => unidades(p, 'Electricidad')!).filter(Boolean);
   if (enCm.size) dudas.push(`${[...enCm].join(', ')}: leído en cm (×10).`);
   let alto = q.alto, muroB = q.muroB, forma = q.forma, brazo = q.brazo;
@@ -177,7 +180,6 @@ export function corregirLectura(q: ProductoLeido, pistas: Pistas): ProductoLeido
   } else if (alto && alto < 1800) dudas.push(`Altura de ${alto} mm: es poco, revísala.`);
   let fondo = q.fondo;
   if (fondo && fondo < 150) { dudas.push(`Fondo ${fondo}: leído en cm (×10).`); fondo = fondo * 10; }
-  if (agua && desague && agua.muro === desague.muro && agua.dist === desague.dist) dudas.push('Desagüe igual al agua: ¿supuesto?');
   // colores escritos en las "notas para la lectura": se aplican aunque el modelo no los haya recogido (lo que lea del dibujo manda)
   const dn = coloresDeNotas(pistas.notas);
   const colores = { estructura: q.colores?.estructura ?? dn.estructura, fachada: q.colores?.fachada ?? dn.fachada, fachadaAereos: q.colores?.fachadaAereos ?? dn.fachadaAereos };
