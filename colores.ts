@@ -41,8 +41,31 @@ export const CATALOGO: ColorCatalogo[] = [
 
 /** Colores del catálogo con veta de madera: las tendencias, las rústicas y algunos atemporales. El modelo 3D les dibuja la veta. */
 const NOMBRES_CON_VETA = new Set(['Nuez', 'Capuccino', 'Vienés', 'Mitte', 'Söder']);
-export const tieneVeta = (c: ColorCatalogo): boolean => c.grupo === 'Tendencias' || c.grupo === 'Rústicas' || NOMBRES_CON_VETA.has(c.nombre);
-const HEX_CON_VETA = new Set(CATALOGO.filter(tieneVeta).map(c => c.hex.toLowerCase()));
+const VETAS_PROPIAS = new Set<string>(); // colores propios (Configuración → Colores) marcados con veta
+export const tieneVeta = (c: ColorCatalogo): boolean => c.grupo === 'Tendencias' || c.grupo === 'Rústicas' || NOMBRES_CON_VETA.has(c.nombre) || (c.grupo === 'Mis colores' && VETAS_PROPIAS.has(c.nombre));
+let HEX_CON_VETA = new Set(CATALOGO.filter(tieneVeta).map(c => c.hex.toLowerCase()));
+
+/** Colores que el usuario sube (Configuración → Colores) y colores del catálogo que quita de su lista */
+export interface ColorPropio { nombre: string; hex: string; veta?: boolean }
+const CATALOGO_BASE: ColorCatalogo[] = [...CATALOGO];
+/** Pone en el catálogo los colores propios y quita los ocultos; se llama al cargar los ajustes y al editarlos (el arreglo es el mismo, se cambia por dentro) */
+export function aplicarColoresPropios(propios: ColorPropio[], ocultos: string[]) {
+  const oc = new Set(ocultos.map(o => o.trim().toLowerCase()));
+  const base = CATALOGO_BASE.filter(c => c.nombre === 'Blanco' || !oc.has(c.nombre.toLowerCase()));
+  VETAS_PROPIAS.clear();
+  const extra: ColorCatalogo[] = [];
+  propios.forEach(p => {
+    const nombre = p.nombre.trim();
+    if (!nombre || !/^#[0-9a-f]{6}$/i.test(p.hex)) return;
+    if ([...base, ...extra].some(b => b.nombre.toLowerCase() === nombre.toLowerCase())) return;
+    extra.push({ nombre, hex: p.hex.toLowerCase(), grupo: 'Mis colores' });
+    if (p.veta) VETAS_PROPIAS.add(nombre);
+  });
+  CATALOGO.splice(0, CATALOGO.length, ...base, ...extra);
+  HEX_CON_VETA = new Set(CATALOGO.filter(tieneVeta).map(c => c.hex.toLowerCase()));
+}
+/** Todos los colores del catálogo original, aunque el usuario haya quitado algunos (para poder volver a ponerlos) */
+export const catalogoOriginal = (): ColorCatalogo[] => CATALOGO_BASE;
 /** El tono (hex) pertenece a un color de madera con veta */
 export const hexConVeta = (hex?: string): boolean => !!hex && HEX_CON_VETA.has(hex.toLowerCase());
 

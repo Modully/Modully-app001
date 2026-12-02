@@ -33,6 +33,8 @@ import { ACABADOS, Acabados, AcabadosNivel, CALIBRES, PATAS_POR_MUEBLE, CATALOGO
 import { vetaMiniatura } from './veta';
 import { PlanoLimpio } from './PlanoLimpio';
 import { Proyectos, DialogoAprobar, ProductoActivo } from './Proyectos';
+import { Configuracion, ElegirGama } from './Configuracion';
+import { Gama, acabadosConGama, lineaDeGama, sincronizarAjustes } from './ajustes';
 import { listarDocumentos, enlaceDocumento, subirDocumentos, archivoDeDataURL, DocumentoNuevo, guardarDiseno, autoguardarDiseno, marcarAprobado, guardarEnBiblioteca, listarBiblioteca, sesionActual, alCambiarSesion } from './nube';
 import { Biblioteca, huellaDiseno } from './Biblioteca';
 import { Precios } from './Precios';
@@ -678,7 +680,7 @@ export default function App() {
   const [tramoLateral, setTramoLateral] = useState<TramoAltura>(null);
   // sesión de la cuenta (la pantalla para entrar está en Proyectos): el botón de arriba la muestra y lleva allá
   const [correoSesion, setCorreoSesion] = useState<string | null>(null);
-  useEffect(() => { sesionActual().then(s => setCorreoSesion(s?.user.email ?? null)).catch(() => {}); return alCambiarSesion(s => setCorreoSesion(s?.user.email ?? null)); }, []);
+  useEffect(() => { sesionActual().then(s => { setCorreoSesion(s?.user.email ?? null); if (s) sincronizarAjustes(); }).catch(() => {}); return alCambiarSesion(s => { setCorreoSesion(s?.user.email ?? null); if (s) sincronizarAjustes(); }); }, []);
   const [focoEsquema, setFocoEsquema] = useState<Foco>(null); // zona del esquema que se está configurando en Configuración de módulos
   const [aperturaModo, setAperturaModo] = useState<'off' | 'abierto' | 'cerrado'>('off'); // 3D: puertas y cajones: apagado, todo abierto o todo cerrado (con clic en cada frente se abre o cierra solo)
   const [busquedaColor, setBusquedaColor] = useState(''); // buscador de colores del panel Color & Material
@@ -2496,13 +2498,20 @@ export default function App() {
   // Avance sin guardar en un proyecto: lo que se adelantó (diseño con módulos o boceto), con o sin sesión. Empezar otro lo borraría, así que antes se pregunta.
   const avanceSinGuardar = !productoActivo && (labeledModules.length > 0 || hayBosquejoGuardado());
   const [pendienteNuevo, setPendienteNuevo] = useState<'cero' | 'boceto' | null>(null);
-  const iniciarBocetoNuevo = () => { empezarBosquejoNuevo(); setActiveTab('bosquejo'); };
-  const iniciarDesdeCero = () => {
+  // Gama: al empezar un diseño de cocina se pregunta con cuál se trabaja y el diseño parte con sus calibres, colores y herrajes
+  const [pedirGama, setPedirGama] = useState<{ seguir: (g: Gama | null) => void } | null>(null);
+  const gamaBoceto = useRef<Gama | null>(null); // gama elegida para el diseño que saldrá del boceto
+  const aplicarGama = (g: Gama) => { setAcabados(a => acabadosConGama(g, completarAcabados(a))); setCorredera(c => ({ ...c, tipo: g.corredera })); setLineType(lineaDeGama(g)); };
+  const conGama = (sec: SectionId, seguir: (g: Gama | null) => void) => (sec === 'cocinas' ? setPedirGama({ seguir }) : seguir(null));
+  const iniciarBocetoNuevo = () => conGama(section, g => { empezarBosquejoNuevo(); gamaBoceto.current = g; setActiveTab('bosquejo'); });
+  const iniciarDesdeCero = () => conGama(section, g => iniciarDesdeCeroConGama(g));
+  const iniciarDesdeCeroConGama = (g: Gama | null) => {
     empezarBosquejoNuevo();
     limpiarDisenoAnterior(section);
     setFotoBoceto(null);
     setEvidenciasBoceto(null);
     applySnapshot(makeSectionDefaults(section));
+    if (g) aplicarGama(g);
     bumpHistory();
     setActiveTab('design');
     setIsWorkspaceModalOpen(true);
@@ -2523,10 +2532,13 @@ export default function App() {
   };
   // Producto de un proyecto que se empieza vacío (de cero o desde un boceto): el boceto lo toma como suyo al terminar de leerse
   const productoPendiente = useRef<ProductoActivo | null>(null);
-  const empezarProducto = (modo: 'cero' | 'boceto', prod: ProductoActivo, sec: SectionId) => {
+  const empezarProducto = (modo: 'cero' | 'boceto', prod: ProductoActivo, sec: SectionId) => conGama(sec, g => empezarProductoConGama(modo, prod, sec, g));
+  const empezarProductoConGama = (modo: 'cero' | 'boceto', prod: ProductoActivo, sec: SectionId, g: Gama | null) => {
     empezarBosquejoNuevo();           // el boceto anterior no se arrastra al producto nuevo
     limpiarDisenoAnterior(sec);       // ni el diseño anterior
     if (sec === section) { applySnapshot(makeSectionDefaults(sec)); bumpHistory(); } else switchSection(sec);
+    if (g) aplicarGama(g);
+    gamaBoceto.current = modo === 'boceto' ? g : null;
     setFotoBoceto(null); setEvidenciasBoceto(null);
     setProductoActivo(prod); setAprobadoKey(null);
     if (modo === 'cero') {
@@ -2555,6 +2567,8 @@ export default function App() {
     }
     espacioGuiado.current[d.producto] = true;
     switchSection(d.producto);
+    if (d.producto === 'cocinas' && gamaBoceto.current) aplicarGama(gamaBoceto.current);
+    gamaBoceto.current = null;
     setWallA(d.A); setSpaceHeight(d.alto);
     setBosquejoListo(true);
     if (d.producto === 'cocinas') setActiveView('3d');
@@ -7543,55 +7557,8 @@ export default function App() {
             </div>
           </div>
         )}
-        {activeTab === 'config' && (
-          <div className="flex-1 min-h-0 overflow-y-auto bg-slate-50 px-6 py-6 pb-12">
-            <div className="max-w-3xl mx-auto space-y-5">
-              <div>
-                <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Configuración</h2>
-                <p className="text-sm text-slate-500 mt-1">Ajustes generales del espacio, línea de producto y herrajes.</p>
-              </div>
-              <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm p-6 space-y-5">
-                <label className="block">
-                  <span className="text-xs font-medium text-slate-600 block mb-1.5">Largo muro A (mm)</span>
-                  <input type="number" value={wallA} onChange={e => setWallA(parseInt(e.target.value))} className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-500" />
-                </label>
-                <label className="block">
-                  <span className="text-xs font-medium text-slate-600 block mb-1.5">Línea de producto</span>
-                  <select value={lineType} onChange={e => setLineType(e.target.value as any)} className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-500">
-                    <option>Básica</option>
-                    <option>Media</option>
-                    <option>Alta</option>
-                  </select>
-                </label>
-                <div className="pt-2 border-t border-slate-100 space-y-2.5">
-                  <div className="text-sm font-semibold tracking-tight text-slate-900">Corredera de los cajones</div>
-                  <div className="flex flex-wrap gap-2">
-                    <button onClick={() => setCorredera({ tipo: 'full' })} className={`rounded-xl px-3.5 py-2 text-xs font-medium border transition-colors ${corredera.tipo === 'full' ? 'text-indigo-600 bg-indigo-50 border-indigo-200 font-semibold' : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'}`}>Full extensión</button>
-                    <button onClick={() => setCorredera(c => ({ ...c, tipo: 'oculta' }))} className={`rounded-xl px-3.5 py-2 text-xs font-medium border transition-colors ${corredera.tipo === 'oculta' ? 'text-indigo-600 bg-indigo-50 border-indigo-200 font-semibold' : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'}`}>Oculta</button>
-                    {corredera.tipo === 'oculta' && (
-                      <>
-                        <button onClick={() => setCorredera(c => ({ ...c, menos10: !c.menos10 }))} className={`rounded-xl px-3.5 py-2 text-xs font-medium border transition-colors ${!!corredera.menos10 ? 'text-indigo-600 bg-indigo-50 border-indigo-200 font-semibold' : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'}`}>Descontar 10 mm al largo</button>
-                        <button onClick={() => setCorredera(c => ({ ...c, fondo15: !c.fondo15 }))} className={`rounded-xl px-3.5 py-2 text-xs font-medium border transition-colors ${!!corredera.fondo15 ? 'text-indigo-600 bg-indigo-50 border-indigo-200 font-semibold' : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'}`}>Fondo de 15</button>
-                      </>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500">Full extensión: 13 mm de luz por lado. Oculta: 6 mm por lado y lateral en medidas de 50 en 50; algunas marcas piden 10 mm menos de largo.</p>
-                </div>
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-4">
-                  <div>
-                    <div className="text-sm font-semibold tracking-tight text-slate-900">Costados internos más cortos</div>
-                    <div className="text-xs text-slate-500 mt-0.5">Con puente en L de melamina corrido entre varios bajos: los costados internos van 80 mm más cortos y no se les hace la caja.</div>
-                  </div>
-                  <button onClick={() => setAcabados(a => ({ ...a, golaCorrida: !a.golaCorrida }))} className={`w-11 h-6 rounded-full relative shrink-0 transition-all ${costadosCortos ? 'bg-indigo-600' : 'bg-slate-200'}`}><div className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${costadosCortos ? 'left-[22px]' : 'left-0.5'}`} /></button>
-                </div>
-                <label className="block pt-2 border-t border-slate-100">
-                  <span className="text-xs font-medium text-slate-600 block mb-1.5">Color de fachada</span>
-                  <input type="text" value={faceColor} onChange={e => setFaceColor(e.target.value)} placeholder="Ej: Blanco, Ámbar, Gris" className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-500" />
-                </label>
-              </div>
-            </div>
-          </div>
-        )}
+        {activeTab === 'config' && <Configuracion />}
+        {pedirGama && <ElegirGama onElegir={g => { const f = pedirGama.seguir; setPedirGama(null); f(g); }} onCancelar={() => setPedirGama(null)} />}
       </main>
     </div>
   );

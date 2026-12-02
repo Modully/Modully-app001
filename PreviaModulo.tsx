@@ -67,6 +67,19 @@ export function alzadoDe(m: ModuloEspecial): Alzado {
   return { W, H, frentes: W <= 450 ? [f(G1, W - G1, 0, alto, 'Puerta')] : [f(0.5, 0.5 + w, 0, alto, 'Puerta izq.'), f(W / 2 + 0.5, W / 2 + 0.5 + w, 0, alto, 'Puerta der.')], notas };
 }
 
+/** Miniatura del módulo para las listas: el mismo alzado sin textos ni cotas, escalado a una caja fija para comparar proporciones */
+export const MiniaturaModulo: React.FC<{ m: ModuloEspecial }> = ({ m }) => {
+  const a = alzadoDe(m), PAD = 30, vw = a.W + PAD * 2, vh = a.H + PAD * 2, Y = (z: number) => PAD + a.H - z;
+  const sw = Math.max(a.W, a.H) / 55; // grosor de línea constante en pantalla
+  return (
+    <svg viewBox={`0 0 ${vw} ${vh}`} width={72} height={72} preserveAspectRatio="xMidYMax meet" className="shrink-0" role="img" aria-label={`Miniatura de ${m.nombre}`}>
+      <rect x={PAD} y={Y(a.H)} width={a.W} height={a.H} fill="#e2e8f0" stroke="#475569" strokeWidth={sw} />
+      {a.hueco && <rect x={PAD + a.hueco.x0} y={Y(a.hueco.z0 + a.hueco.h)} width={a.hueco.x1 - a.hueco.x0} height={a.hueco.h} fill="#1f2937" />}
+      {a.frentes.map((fr, i) => <rect key={i} x={PAD + fr.x0} y={Y(fr.z0 + fr.h)} width={fr.x1 - fr.x0} height={fr.h} fill={fr.tono === 'decorativo' ? '#f1f5f9' : '#ffffff'} stroke="#334155" strokeWidth={sw * 0.8} />)}
+    </svg>
+  );
+};
+
 export const PreviaModulo: React.FC<{ m: ModuloEspecial }> = ({ m }) => {
   const a = alzadoDe(m);
   const PAD = 90, vw = a.W + PAD * 2, vh = a.H + PAD * 2;

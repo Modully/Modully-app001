@@ -6,7 +6,7 @@ import { Condiciones, EMPRESA_INICIAL, Empresa, completarEmpresa, htmlCotizacion
 import { guardarPerfilCostos, leerPerfilCostos, nubeConfigurada, sesionActual } from './nube';
 
 /**
- * Pestaña Precios: costeo del diseño abierto con la tabla de costos del usuario, la tabla misma ("Mis costos") y la
+ * Pestaña Precios: costeo del diseño abierto con la tabla de costos del usuario, la tabla misma (costos del proyecto) y la
  * cotización para el cliente. La tabla y los datos de la empresa se guardan en la cuenta (o en este equipo sin sesión).
  */
 
@@ -33,26 +33,16 @@ const Num: React.FC<{ value: number; onChange: (n: number) => void; step?: numbe
   );
 };
 
-export interface ProductoCotizacion { cliente: string; proyecto: string; producto: string; descripcion: string }
-
-export const Precios: React.FC<{
-  boxes: Box[];
-  ctx: ContextoPiezas;
-  lista: ListaPiezas;
-  modulos: ModuloCosteo[];
-  nombreResto: string;                 // nombre de lo que no es un módulo: "Zócalo, rellenos y mesón", "Closet"…
-  datos: ProductoCotizacion;           // cliente, proyecto y producto de lo que está abierto
-  onGuardarCotizacion?: (archivo: Blob, nombre: string) => Promise<void>; // guardarla en el producto del proyecto
-  onContinuarEntregables?: () => void; // pasa al Paso 4 (Entregables)
-}> = ({ boxes, ctx, lista, modulos, nombreResto, datos, onGuardarCotizacion, onContinuarEntregables }) => {
-  const [vista, setVista] = useState<'costeo' | 'costos' | 'cotizacion'>('costeo');
+/**
+ * Costos generales y datos de la empresa: rigen para todos los proyectos. Se cargan de la cuenta (o de este equipo sin sesión);
+ * con `editable` se guardan al cambiar (con una pausa para no guardar en cada tecla).
+ */
+export function usePerfilCostos(editable: boolean) {
   const [tabla, setTabla] = useState<TablaCostos>(COSTOS_INICIALES);
   const [empresa, setEmpresa] = useState<Empresa>(EMPRESA_INICIAL);
   const [cargado, setCargado] = useState(false);
   const [enNube, setEnNube] = useState(false);
-  const [estadoGuardado, setEstadoGuardado] = useState<string | null>(null);
-
-  // cargar: de la cuenta si hay sesión; si no, de este equipo
+  const [estado, setEstado] = useState<string | null>(null);
   useEffect(() => {
     let vivo = true;
     (async () => {
@@ -70,20 +60,84 @@ export const Precios: React.FC<{
     })();
     return () => { vivo = false; };
   }, []);
-  // guardar al cambiar (con una pausa para no guardar en cada tecla)
   const primera = useRef(true);
   useEffect(() => {
-    if (!cargado) return;
+    if (!editable || !cargado) return;
     if (primera.current) { primera.current = false; return; }
     const t = setTimeout(async () => {
       try { localStorage.setItem(CLAVE_LOCAL, JSON.stringify({ costos: tabla, empresa })); } catch { /* sin almacenamiento */ }
       if (enNube) {
-        try { await guardarPerfilCostos(tabla, empresa); setEstadoGuardado('Guardado en tu cuenta'); }
-        catch (e) { setEstadoGuardado(`No se pudo guardar en la cuenta: ${e instanceof Error ? e.message : String(e)}`); }
-      } else setEstadoGuardado('Guardado en este equipo (entra con tu cuenta para tenerlo en todos)');
+        try { await guardarPerfilCostos(tabla, empresa); setEstado('Guardado en tu cuenta'); }
+        catch (e) { setEstado(`No se pudo guardar en la cuenta: ${e instanceof Error ? e.message : String(e)}`); }
+      } else setEstado('Guardado en este equipo (entra con tu cuenta para tenerlo en todos)');
     }, 800);
     return () => clearTimeout(t);
-  }, [tabla, empresa, cargado, enNube]);
+  }, [tabla, empresa, cargado, enNube, editable]);
+  const setT = (p: Partial<TablaCostos>) => setTabla(t => ({ ...completarCostos(t), ...p }));
+  return { tabla: useMemo(() => completarCostos(tabla), [tabla]), setTabla, setT, empresa, setEmpresa, cargado, estado };
+}
+
+/** Costos generales (pestaña Costos de Configuración) */
+export const CostosGenerales: React.FC = () => {
+  const p = usePerfilCostos(true);
+  if (!p.cargado) return <div className="text-sm font-bold text-slate-400">Cargando tus costos…</div>;
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-slate-500">Estos costos rigen para todos tus proyectos. Si en un proyecto necesitas otros, se editan en su pestaña Precios y solo cambian ahí.</p>
+      {p.estado && <div className="text-xs text-slate-500">{p.estado}</div>}
+      <VistaCostos tabla={p.tabla} setT={p.setT} setTabla={p.setTabla} />
+    </div>
+  );
+};
+
+/** Datos de la empresa que salen en la cotización (pestaña Cuenta) */
+export const FormEmpresa: React.FC<{ empresa: Empresa; setEmpresa: React.Dispatch<React.SetStateAction<Empresa>> }> = ({ empresa, setEmpresa }) => {
+  const setEmp = (p: Partial<Empresa>) => setEmpresa(e => ({ ...e, ...p }));
+  const setCond = (k: keyof Condiciones, v: string) => setEmpresa(e => ({ ...e, condiciones: { ...e.condiciones, [k]: v } }));
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+        {([['nombre', 'Nombre o razón social'], ['nit', 'NIT'], ['telefono', 'Teléfono'], ['correo', 'Correo'], ['ciudad', 'Ciudad']] as const).map(([k, l]) => (
+          <label key={k} className="text-xs font-bold text-slate-600 space-y-1 block"><span>{l}</span><input value={empresa[k]} onChange={e => setEmp({ [k]: e.target.value })} className={campo} /></label>
+        ))}
+        <label className="text-xs font-bold text-slate-600 space-y-1 block"><span>Anticipo</span><Num value={empresa.anticipo} onChange={n => setEmp({ anticipo: Math.max(0, Math.min(100, Math.round(n))) })} sufijo="%" /></label>
+        <label className="text-xs font-bold text-slate-600 space-y-1 block"><span>Vigencia de la cotización</span><Num value={empresa.vigenciaDias} onChange={n => setEmp({ vigenciaDias: Math.max(1, Math.round(n)) })} sufijo="días" /></label>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {([['entrega', 'Entrega'], ['noIncluye', 'No incluye'], ['garantia', 'Garantía'], ['notas', 'Notas']] as const).map(([k, l]) => (
+          <label key={k} className="text-xs font-bold text-slate-600 space-y-1 block"><span>{l} <span className="text-slate-400">· un renglón por punto</span></span>
+            <textarea rows={3} value={empresa.condiciones[k]} onChange={e => setCond(k, e.target.value)} className={`${campo} font-medium`} /></label>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/** Hook de la empresa para la pestaña Cuenta */
+export const usePerfilEmpresa = usePerfilCostos;
+
+export interface ProductoCotizacion { cliente: string; proyecto: string; producto: string; descripcion: string }
+
+export const Precios: React.FC<{
+  boxes: Box[];
+  ctx: ContextoPiezas;
+  lista: ListaPiezas;
+  modulos: ModuloCosteo[];
+  nombreResto: string;                 // nombre de lo que no es un módulo: "Zócalo, rellenos y mesón", "Closet"…
+  datos: ProductoCotizacion;           // cliente, proyecto y producto de lo que está abierto
+  onGuardarCotizacion?: (archivo: Blob, nombre: string) => Promise<void>; // guardarla en el producto del proyecto
+  onContinuarEntregables?: () => void; // pasa al Paso 4 (Entregables)
+}> = ({ boxes, ctx, lista, modulos, nombreResto, datos, onGuardarCotizacion, onContinuarEntregables }) => {
+  const [vista, setVista] = useState<'costeo' | 'costos' | 'cotizacion'>('costeo');
+  // los costos generales (Configuración → Costos) rigen para todos los proyectos; aquí solo se leen
+  const { tabla: tablaGeneral, empresa, cargado } = usePerfilCostos(false);
+  // si en este proyecto se editan los costos, quedan solo para este proyecto (en este equipo) y los generales no cambian
+  const claveProyecto = `modully.costos.proyecto.v1:${datos.cliente}|${datos.proyecto}|${datos.producto}`;
+  const [propia, setPropia] = useState<TablaCostos | null>(() => { try { const r = localStorage.getItem(claveProyecto); return r ? completarCostos(JSON.parse(r)) : null; } catch { return null; } });
+  useEffect(() => { try { if (propia) localStorage.setItem(claveProyecto, JSON.stringify(propia)); else localStorage.removeItem(claveProyecto); } catch { /* sin almacenamiento */ } }, [propia, claveProyecto]);
+  const tabla = propia ?? tablaGeneral;
+  const setTabla: React.Dispatch<React.SetStateAction<TablaCostos>> = v => setPropia(prev => (typeof v === 'function' ? v(prev ?? tablaGeneral) : v));
+  const estadoGuardado = propia ? 'Costos de este proyecto' : null;
 
   // siempre completa: una tabla guardada antes (con recargo sobre el costo) se pasa a la ganancia sobre el precio
   const tablaOk = useMemo(() => completarCostos(tabla), [tabla]);
@@ -96,16 +150,16 @@ export const Precios: React.FC<{
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        {([['costeo', 'Costeo'], ['costos', 'Mis costos'], ['cotizacion', 'Cotización']] as const).map(([k, l]) => (
+        {([['costeo', 'Costeo'], ['costos', 'Costos del proyecto'], ['cotizacion', 'Cotización']] as const).map(([k, l]) => (
           <button key={k} onClick={() => setVista(k)} className={`rounded-xl px-4 py-2 text-xs border transition-colors ${vista === k ? 'text-indigo-600 bg-indigo-50 border-indigo-200 font-semibold' : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 font-medium'}`}>{l}</button>
         ))}
-        {estadoGuardado && <span className="self-center text-xs text-slate-500 ml-1">{estadoGuardado}</span>}
+        {estadoGuardado && <span className="self-center text-xs text-slate-500 ml-1">{estadoGuardado} · <button onClick={() => setPropia(null)} className="font-semibold text-indigo-600 underline">Volver a los costos generales</button></span>}
       </div>
 
       {costeo.faltan.length > 0 && !sinPiezas && (
         <div className="rounded-2xl border border-amber-200/70 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900 flex flex-wrap items-center justify-between gap-2">
           <span>Faltan precios para este diseño ({costeo.faltan.join(' · ')}). Se calculan en $0.</span>
-          {vista !== 'costos' && <button onClick={() => setVista('costos')} className="font-semibold text-amber-900 underline shrink-0">Completar en Mis costos</button>}
+          {vista !== 'costos' && <button onClick={() => setVista('costos')} className="font-semibold text-amber-900 underline shrink-0">Completar los costos</button>}
         </div>
       )}
 
@@ -113,7 +167,7 @@ export const Precios: React.FC<{
         <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 text-sm text-slate-500">Para costear, convierte el diseño a módulos en Diseño 3D: el costo sale de sus piezas reales.</div>
       ) : <VistaCosteo costeo={costeo} ganancia={tablaOk.ganancia} onGanancia={g => setT({ ganancia: g })} onContinuarEntregables={onContinuarEntregables} />)}
 
-      {vista === 'costos' && <VistaCostos tabla={tablaOk} setT={setT} setTabla={setTabla} empresa={empresa} setEmpresa={setEmpresa} />}
+      {vista === 'costos' && <VistaCostos tabla={tablaOk} setT={setT} setTabla={setTabla} />}
 
       {vista === 'cotizacion' && (sinPiezas ? (
         <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 text-sm text-slate-500">Convierte el diseño a módulos para armar la cotización.</div>
@@ -266,11 +320,9 @@ const Unitarios: React.FC<{ costeo: ReturnType<typeof costear>; ganancia: number
 };
 
 /* ---------------- Mis costos ---------------- */
-const VistaCostos: React.FC<{ tabla: TablaCostos; setT: (p: Partial<TablaCostos>) => void; setTabla: React.Dispatch<React.SetStateAction<TablaCostos>>; empresa: Empresa; setEmpresa: React.Dispatch<React.SetStateAction<Empresa>> }> = ({ tabla, setT, setTabla, empresa, setEmpresa }) => {
+const VistaCostos: React.FC<{ tabla: TablaCostos; setT: (p: Partial<TablaCostos>) => void; setTabla: React.Dispatch<React.SetStateAction<TablaCostos>> }> = ({ tabla, setT, setTabla }) => {
   const tarjeta = 'rounded-2xl bg-white border border-slate-200 p-4 space-y-3';
   const setLam = (id: string, p: Partial<TablaCostos['laminas'][number]>) => setTabla(t => ({ ...t, laminas: t.laminas.map(l => (l.id === id ? { ...l, ...p } : l)) }));
-  const setEmp = (p: Partial<Empresa>) => setEmpresa(e => ({ ...e, ...p }));
-  const setCond = (k: keyof Condiciones, v: string) => setEmpresa(e => ({ ...e, condiciones: { ...e.condiciones, [k]: v } }));
   return (
     <div className="space-y-4">
       <div className={tarjeta}>
@@ -339,22 +391,6 @@ const VistaCostos: React.FC<{ tabla: TablaCostos; setT: (p: Partial<TablaCostos>
         </div>
       </div>
 
-      <div className={tarjeta}>
-        <div className={titulo}>Tu empresa (sale en la cotización)</div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-          {([['nombre', 'Nombre o razón social'], ['nit', 'NIT'], ['telefono', 'Teléfono'], ['correo', 'Correo'], ['ciudad', 'Ciudad']] as const).map(([k, l]) => (
-            <label key={k} className="text-xs font-bold text-slate-600 space-y-1 block"><span>{l}</span><input value={empresa[k]} onChange={e => setEmp({ [k]: e.target.value })} className={campo} /></label>
-          ))}
-          <label className="text-xs font-bold text-slate-600 space-y-1 block"><span>Anticipo</span><Num value={empresa.anticipo} onChange={n => setEmp({ anticipo: Math.max(0, Math.min(100, Math.round(n))) })} sufijo="%" /></label>
-          <label className="text-xs font-bold text-slate-600 space-y-1 block"><span>Vigencia de la cotización</span><Num value={empresa.vigenciaDias} onChange={n => setEmp({ vigenciaDias: Math.max(1, Math.round(n)) })} sufijo="días" /></label>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {([['entrega', 'Entrega'], ['noIncluye', 'No incluye'], ['garantia', 'Garantía'], ['notas', 'Notas']] as const).map(([k, l]) => (
-            <label key={k} className="text-xs font-bold text-slate-600 space-y-1 block"><span>{l} <span className="text-slate-400">· un renglón por punto</span></span>
-              <textarea rows={3} value={empresa.condiciones[k]} onChange={e => setCond(k, e.target.value)} className={`${campo} font-medium`} /></label>
-          ))}
-        </div>
-      </div>
     </div>
   );
 };
@@ -389,7 +425,7 @@ const VistaCotizacion: React.FC<{ costeo: ReturnType<typeof costear>; empresa: E
             ))}</div>
           </div>
         </div>
-        {!empresa.nombre && <div className="rounded-xl border border-amber-200/70 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">Agrega el nombre de tu empresa en Mis costos para incluirlo aquí.</div>}
+        {!empresa.nombre && <div className="rounded-xl border border-amber-200/70 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">Agrega el nombre de tu empresa en Configuración → Cuenta para incluirlo aquí.</div>}
         <div className="flex flex-wrap gap-2">
           <button onClick={descargar} className="rounded-xl px-4 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white transition-colors">Descargar</button>
           <button onClick={() => marco.current?.contentWindow?.print()} className="rounded-xl px-4 py-2 text-xs font-medium bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 transition-colors">Imprimir o PDF</button>

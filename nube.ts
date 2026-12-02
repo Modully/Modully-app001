@@ -98,11 +98,27 @@ export async function leerPerfilCostos(): Promise<{ costos: unknown; empresa: un
   if (r.error) throw new Error(r.error.message);
   return r.data as { costos: unknown; empresa: unknown } | null;
 }
+/** Los ajustes (gamas, colores propios y cuenta) viajan dentro de `empresa._ajustes`: así no hace falta otra tabla y los costos no los pisan */
 export async function guardarPerfilCostos(costos: unknown, empresa: unknown) {
   if (!nube) return;
   const uid = (await nube.auth.getUser()).data.user?.id;
   if (!uid) return;
-  ok(await nube.from('perfil_costos').upsert({ owner_id: uid, costos, empresa, updated_at: new Date().toISOString() }));
+  const actual = await leerPerfilCostos().catch(() => null);
+  const aj = (actual?.empresa as { _ajustes?: unknown } | null)?._ajustes;
+  const emp = { ...(empresa && typeof empresa === 'object' ? empresa : {}), ...(aj !== undefined ? { _ajustes: aj } : {}) };
+  ok(await nube.from('perfil_costos').upsert({ owner_id: uid, costos, empresa: emp, updated_at: new Date().toISOString() }));
+}
+export async function leerAjustesNube(): Promise<unknown | null> {
+  const r = await leerPerfilCostos();
+  return (r?.empresa as { _ajustes?: unknown } | null)?._ajustes ?? null;
+}
+export async function guardarAjustesNube(ajustes: unknown) {
+  if (!nube) return;
+  const uid = (await nube.auth.getUser()).data.user?.id;
+  if (!uid) return;
+  const actual = await leerPerfilCostos();
+  const emp = { ...((actual?.empresa && typeof actual.empresa === 'object' ? actual.empresa : {}) as object), _ajustes: ajustes };
+  ok(await nube.from('perfil_costos').upsert({ owner_id: uid, costos: actual?.costos ?? {}, empresa: emp, updated_at: new Date().toISOString() }));
 }
 
 /** Biblioteca: diseños aprobados guardados para volver a usarlos en otros proyectos sin rehacer el proceso */
