@@ -24,7 +24,7 @@ import { listaDePiezas, exportarListadoDeCorte, bordesDeCanto, archivoListadoDeC
 import { Optimizador } from './PanelLaminas';
 import { PlanosEnsamble } from './PlanosEnsamble';
 import { RenderVista } from './RenderVista';
-import { Bosquejo, borrarBosquejoGuardado, hayBosquejoGuardado, evidenciasDeBosquejoGuardado, MIN_ESTUFA_POCETA, DatosBosquejo, EvidenciasBoceto, tramoModulos, anchosFila, anchoComun, estrategiaPorAncho, HOLGURA_MURO } from './Bosquejo';
+import { Bosquejo, borrarBosquejoGuardado, hayBosquejoGuardado, evidenciasDeBosquejoGuardado, estadoBosquejoParaNube, restaurarBosquejo, MIN_ESTUFA_POCETA, DatosBosquejo, EvidenciasBoceto, tramoModulos, anchosFila, anchoComun, estrategiaPorAncho, HOLGURA_MURO } from './Bosquejo';
 import { Inicio } from './Inicio';
 import { EsquemaModulos, EsquemaCorredera, Foco } from './EsquemaModulos';
 import { VistaLateral, TramoAltura } from './VistaLateral';
@@ -33,7 +33,7 @@ import { ACABADOS, Acabados, AcabadosNivel, CALIBRES, PATAS_POR_MUEBLE, CATALOGO
 import { vetaMiniatura } from './veta';
 import { PlanoLimpio } from './PlanoLimpio';
 import { Proyectos, DialogoAprobar, ProductoActivo } from './Proyectos';
-import { subirDocumentos, archivoDeDataURL, DocumentoNuevo, guardarDiseno, autoguardarDiseno, marcarAprobado, guardarEnBiblioteca, listarBiblioteca, sesionActual, alCambiarSesion } from './nube';
+import { listarDocumentos, enlaceDocumento, subirDocumentos, archivoDeDataURL, DocumentoNuevo, guardarDiseno, autoguardarDiseno, marcarAprobado, guardarEnBiblioteca, listarBiblioteca, sesionActual, alCambiarSesion } from './nube';
 import { Biblioteca, huellaDiseno } from './Biblioteca';
 import { Precios } from './Precios';
 import { PUNTO_INFO, puntosAdecuacion } from './puntos';
@@ -2349,6 +2349,7 @@ export default function App() {
   const [evidenciasBoceto, setEvidenciasBoceto] = useState<EvidenciasBoceto | null>(null); // todas las fotos y las notas del boceto: evidencias del proyecto
   const [fotoBoceto, setFotoBoceto] = useState<string | null>(null); // foto del boceto con que se armó el diseño abierto: se guarda con el producto
   const [productoActivo, setProductoActivo] = useState<ProductoActivo | null>(null);
+  const productoActivoRef = useRef<ProductoActivo | null>(null); productoActivoRef.current = productoActivo;
   // aprobación del diseño abierto: el diseño (su clave) que se aprobó; si se cambia algo, vuelve a quedar sin aprobar
   const [aprobadoKey, setAprobadoKey] = useState<string | null>(null);
   const [aprobando, setAprobando] = useState<'dialogo' | 'guardando' | null>(null);
@@ -2363,6 +2364,9 @@ export default function App() {
   const aprobadoAlAbrir = useRef(false); // producto del proyecto abierto ahora (render y fotos se guardan en él) // ya se aceptó un boceto: se muestra pasado en limpio
   useEffect(() => { if (!fotoBoceto) setEvidenciasBoceto(null); }, [fotoBoceto]);
   useEffect(() => { if (aprobadoAlAbrir.current) { aprobadoAlAbrir.current = false; setAprobadoKey(snapshotKey); } }, [snapshotKey]);
+  // el diseño que se guarda en el proyecto lleva también la lectura del boceto, lo corregido a mano y sus notas (las fotos van como documentos);
+  // la clave "_boceto" no forma parte del diseño: applySnapshot la ignora
+  const conBoceto = (snap: unknown) => { const b = estadoBosquejoParaNube(); return b ? { ...(snap as object), _boceto: b } : snap; };
   // documentos del producto: Excel de corte (lista de partes, CorteCloud y herrajes), láminas y planos; con el boceto si se armó desde uno
   const docsDelDiseno = (nombre: string, cliente: string, nuevo: boolean): DocumentoNuevo[] => {
     const docs: DocumentoNuevo[] = [];
@@ -2386,7 +2390,7 @@ export default function App() {
     setAprobando('guardando'); setAvisoAprobar(null); setParaBiblioteca(null);
     const clave = snapshotKey;
     try {
-      const d = await guardarDiseno(p.proyectoId, section, p.nombre, latestSnapshot.current.snapshot, nuevo ? undefined : p.id, nuevo);
+      const d = await guardarDiseno(p.proyectoId, section, p.nombre, conBoceto(latestSnapshot.current.snapshot), nuevo ? undefined : p.id, nuevo);
       const docs = docsDelDiseno(p.nombre, p.cliente, !!nuevo);
       const n = await subirDocumentos(d.id, docs);
       await marcarAprobado(d.id);
@@ -2403,7 +2407,7 @@ export default function App() {
   const vincularProyecto = async (p: { proyectoId: string; cliente: string; nombre: string; ubicacion: string; cantidad: number }) => {
     setAvisoAprobar(null); setEstadoNube('guardando');
     try {
-      const d = await guardarDiseno(p.proyectoId, section, p.nombre, latestSnapshot.current.snapshot, undefined, { ubicacion: p.ubicacion, cantidad: p.cantidad });
+      const d = await guardarDiseno(p.proyectoId, section, p.nombre, conBoceto(latestSnapshot.current.snapshot), undefined, { ubicacion: p.ubicacion, cantidad: p.cantidad });
       const evidencias = docsDelDiseno(p.nombre, p.cliente, true).filter(x => x.tipo === 'boceto' || x.tipo === 'notas');
       if (evidencias.length) await subirDocumentos(d.id, evidencias, false);
       claveGuardada.current = `${d.id}|${latestSnapshot.current.key}`;
@@ -2420,7 +2424,7 @@ export default function App() {
     const id = productoActivo.id;
     const t = setTimeout(async () => {
       setEstadoNube('guardando');
-      try { await autoguardarDiseno(id, latestSnapshot.current.snapshot); claveGuardada.current = `${id}|${latestSnapshot.current.key}`; setEstadoNube('ok'); }
+      try { await autoguardarDiseno(id, conBoceto(latestSnapshot.current.snapshot)); claveGuardada.current = `${id}|${latestSnapshot.current.key}`; setEstadoNube('ok'); }
       catch { setEstadoNube('error'); }
     }, 3000);
     return () => clearTimeout(t);
@@ -2465,8 +2469,29 @@ export default function App() {
     setProductoActivo(prod);
     setAprobadoKey(null);
     aprobadoAlAbrir.current = !!prod.aprobado;
-    setFotoBoceto(null);
+    setFotoBoceto(null); setEvidenciasBoceto(null);
     setActiveTab('design');
+    // Boceto: vuelve lo que se hizo con este producto (lectura, datos corregidos, notas y fotos); nunca el de otro proyecto
+    const estado = (datos as { _boceto?: ReturnType<typeof estadoBosquejoParaNube> } | null)?._boceto ?? null;
+    restaurarBosquejo(estado, []); setBosquejoKey(k => k + 1); setBosquejoListo(false); productoPendiente.current = null;
+    if (prod.id) {
+      const id = prod.id;
+      (async () => {
+        try {
+          const docs = (await listarDocumentos(id)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+          const fotos: string[] = [];
+          for (const d of docs.filter(x => x.tipo === 'boceto')) {
+            const blob = await (await fetch(await enlaceDocumento(d))).blob();
+            fotos.push(await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(blob); }));
+          }
+          const nd = docs.find(x => x.tipo === 'notas');
+          const notas = nd ? await (await fetch(await enlaceDocumento(nd))).text() : '';
+          if (!fotos.length && !notas.trim()) return;
+          if (productoActivoRef.current?.id !== id) return; // ya se abrió otro producto
+          restaurarBosquejo(estadoBosquejoParaNube() ?? estado, fotos, notas); setBosquejoKey(k => k + 1);
+        } catch { /* sin fotos guardadas o sin conexión: queda lo que trae el diseño */ }
+      })();
+    }
   };
   // Avance sin guardar en un proyecto: lo que se adelantó (diseño con módulos o boceto), con o sin sesión. Empezar otro lo borraría, así que antes se pregunta.
   const avanceSinGuardar = !productoActivo && (labeledModules.length > 0 || hayBosquejoGuardado());

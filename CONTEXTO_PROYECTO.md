@@ -490,3 +490,8 @@ Pendiente: las posiciones del cajonero (35, 445, 605), la gola media (330) y el 
 - **Campana**: ancho propio de 60, 75 o 90 cm (`ANCHOS_CAMPANA`, `anchoCampana` en App.tsx), nunca menor que la estufa, centrada sobre ella y sigue su posición. Con boceto, centrada en el módulo de la estufa.
 - **Sección A-A** (KitchenViewer3D.tsx): el panel es opaco y va por encima de las cotas y notas de la escena (regla CSS `[data-seccion]`).
 - **Selector de cajonero**: cada tipo se muestra con un dibujo de frente (`DibujoCajonero`) y su título; la descripción quedó como tooltip.
+
+## Al abrir un producto de un proyecto, Boceto trae todo lo que se hizo (2026-12-01)
+- El diseño que se guarda en el proyecto (`guardarDiseno`/`autoguardarDiseno`) lleva ahora la clave `_boceto` (`estadoBosquejoParaNube` en Bosquejo.tsx): lectura de la IA, datos corregidos a mano (`editados`), ajustes de lectura y notas. `applySnapshot` la ignora. Las fotos no van ahí: ya se suben como documentos `boceto` (y las notas como `notas`).
+- Al abrir el producto (`abrirProductoGuardado`), `restaurarBosquejo` pone esa información en Boceto y, en segundo plano, descarga sus fotos y notas de los documentos. Si el producto no trae nada, Boceto queda vacío: ya no se arrastra el de otro proyecto.
+- Los productos guardados antes de este cambio no tienen `_boceto`: de ellos solo vuelven las fotos y las notas (si se habían subido). La lectura y lo corregido a mano de esos no se puede recuperar.

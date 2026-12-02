@@ -518,6 +518,23 @@ export const evidenciasDeBosquejoGuardado = (): EvidenciasBoceto | null => {
   return fotos.length || notas.trim() ? { fotos, notas } : null;
 };
 
+/** Lectura, datos corregidos a mano y notas del boceto, sin las fotos: se guardan dentro del diseño del proyecto para que al abrirlo todo siga en Boceto */
+export const estadoBosquejoParaNube = (): { pistas: unknown; limpiar: boolean; lectura: unknown; datos: unknown[]; editados: unknown } | null => {
+  const g = leerBosquejoGuardado();
+  if (!g || !(Array.isArray(g.datos) && g.datos.length) ) return null;
+  return { pistas: g.pistas, limpiar: g.limpiar ?? true, lectura: g.lectura, datos: g.datos, editados: g.editados ?? {} };
+};
+/** Pone en Boceto lo que el proyecto guardó (con sus fotos, ya como data URL); sin nada que poner, deja Boceto vacío para que no quede el de otro proyecto */
+export const restaurarBosquejo = (estado: ReturnType<typeof estadoBosquejoParaNube> | null | undefined, fotos: string[], notas = '') => {
+  borrarBosquejoGuardado();
+  if (!estado && !fotos.length && !notas.trim()) return;
+  const e: any = estado ?? {};
+  const pistas = { ...(e.pistas ?? PISTAS_AUTO), notas: e.pistas?.notas || notas };
+  const s = { fotos: fotos.map(vista => ({ vista, ia: vista })), pistas, limpiar: e.limpiar ?? true, lectura: e.lectura ?? { estado: 'nada' }, datos: e.datos ?? [], editados: e.editados ?? {} };
+  try { localStorage.setItem(CLAVE_BOSQUEJO, JSON.stringify(s)); localStorage.setItem(CLAVE_BOSQUEJO_HAY, '1'); }
+  catch { try { localStorage.setItem(CLAVE_BOSQUEJO, JSON.stringify({ ...s, fotos: [] })); localStorage.setItem(CLAVE_BOSQUEJO_HAY, '1'); } catch { /* sin espacio */ } }
+};
+
 export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo, foto?: string, evidencias?: EvidenciasBoceto) => void }> = ({ actual, onCrear }) => {
   const [g0] = useState(leerBosquejoGuardado);
   const [fotos, setFotos] = useState<{ vista: string; ia: string }[]>(() => (Array.isArray(g0?.fotos) ? g0.fotos : []));
