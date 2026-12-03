@@ -2,7 +2,7 @@
 
 Cómo calcula Modully lo que nos cuesta cada pieza, módulo y mueble, y cómo arma la cotización para el cliente.
 
-> Última actualización: 2026-11-29 (cubiertero y herrajes que acomodan la modulación). Código: [costos.ts](costos.ts) (cálculo), [Precios.tsx](Precios.tsx) (pestaña Precios), [cotizacion.ts](cotizacion.ts) (documento).
+> Última actualización: 2026-12-02 (costos generales en Configuración y costos por proyecto; antes: cubiertero y herrajes que acomodan la modulación). Código: [costos.ts](costos.ts) (cálculo), [Precios.tsx](Precios.tsx) (pestaña Precios), [cotizacion.ts](cotizacion.ts) (documento).
 
 ## De dónde viene
 
@@ -20,12 +20,16 @@ Lo que se corrigió al pasarlo a la app:
 |---|---|
 | La lámina se cobraba por área, sin desperdicio, y al final se multiplicaban las láminas ×2 para comprar | Se usan las láminas reales del optimizador y su costo se reparte entre las piezas: el desperdicio ya va en cada pieza |
 | Recargo sobre el costo (+40 % = ganar 28,6 % de lo que se cobra) | **Ganancia sobre el precio de venta** (la real) |
-| Valores escritos a mano que no seguían la tabla de precios | Todo sale de la tabla "Mis costos" |
+| Valores escritos a mano que no seguían la tabla de precios | Todo sale de la tabla de costos |
 | Errores sueltos: módulo sin correderas, fondo de 4 mm calculado con la lámina de otro tamaño, instalación del closet sin los miles, alto y ancho de puertas cruzados | Las medidas salen del despiece real y los precios de una sola tabla |
 
-## Mis costos (la tabla de cada usuario)
+## Costos (la tabla de cada usuario)
 
-Se guarda en la cuenta, en la tabla `perfil_costos` de Supabase (una fila por usuario, junto con los datos de la empresa). Sin sesión se guarda en el equipo. Todo es editable; nada está fijo en el código.
+- **Costos generales:** se editan en **Configuración → Costos** y rigen para todos los proyectos.
+- **Costos de un proyecto:** en la pestaña Precios de un proyecto, "Costos del proyecto" edita una copia solo de ese proyecto (queda en este equipo, clave `modully.costos.proyecto.v1:cliente|proyecto|producto`) y los generales no cambian. "Volver a los costos generales" la descarta.
+- Los datos de la empresa de la cotización (nombre, NIT, anticipo, condiciones…) se editan en **Configuración → Cuenta**.
+
+La tabla general se guarda en la cuenta, en la tabla `perfil_costos` de Supabase (una fila por usuario, junto con los datos de la empresa). Sin sesión se guarda en el equipo. Todo es editable; nada está fijo en el código.
 
 - **Láminas**: color, calibre, tamaño y precio por lámina completa.
   - "Blanco" vale para cualquier color blanco de ese calibre y "Otros colores" para el resto.
@@ -81,7 +85,7 @@ Lo que el Excel no traía queda en 0 y resaltado en amarillo: lámina de color 1
    - **Frente de cajón:** 1 par de correderas, full extensión u oculta según lo elegido en Configuración de módulos.
    - **Manija:** solo donde no hay gola ni pestaña. Los bajos abren con la gola y los aéreos con la pestaña de la puerta. Con aéreos "al ras" (sin pestaña) cada puerta del aéreo lleva una manija.
    - **Zócalo en aluminio:** perfil por metro y 4 patas plásticas por cada mueble base (la tira de melamina del zócalo deja de salir en el listado).
-   - **Platillero, condimentero, basurera, cubiertero y esquina mágica:** 1 de cada uno si la casilla está marcada; van una vez, en el grupo "Zócalo, rellenos y mesón". Desde 2026-11-29 estas casillas también acomodan la modulación (condimentero de 150 mm junto a la estufa, basurera de 450 mm junto a la poceta, cubiertero en un bajo de cajones y platillero en el aéreo sobre la poceta; ver `CONTEXTO_PROYECTO.md`). El **cubiertero** sale en el listado de herrajes pero aún no tiene precio en "Mis costos" (no hay clave de costo para él; cuesta $0 hasta que se agregue).
+   - **Platillero, condimentero, basurera, cubiertero y esquina mágica:** 1 de cada uno si la casilla está marcada; van una vez, en el grupo "Zócalo, rellenos y mesón". Desde 2026-11-29 estas casillas también acomodan la modulación (condimentero de 150 mm junto a la estufa, basurera de 450 mm junto a la poceta, cubiertero en un bajo de cajones y platillero en el aéreo sobre la poceta; ver `CONTEXTO_PROYECTO.md`). El **cubiertero** sale en el listado de herrajes pero aún no tiene precio en la tabla de costos (no hay clave de costo para él; cuesta $0 hasta que se agregue).
    - **Entrepaño:** 4 soportes.
    - **Tubo de closet y perfil gola de aluminio:** por metro.
 4. **Mesón.** Metros lineales de la losa más las cascadas (su alto) × precio por metro.

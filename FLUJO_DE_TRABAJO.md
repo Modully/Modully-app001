@@ -47,15 +47,16 @@ Reglas:
 - Lo que no se probó **se dice** (por ejemplo: paredes B y C, vista 3D, Fusion).
 - Cosas que no se pueden probar con la app sola: la lectura del boceto y la foto con IA (necesitan Gemini y la foto del usuario) y todo lo que va a la nube (Proyectos pide iniciar sesión). Se prueba la parte local (reglas, pantallas, compilación) y se dice qué quedó sin ver.
 - Los `window.alert` de la app se pueden capturar en la prueba reemplazando `window.alert` por una función que guarde el mensaje (así no se bloquea el navegador de pruebas).
-- Las pruebas de un diseño nuevo conviene hacerlas con "Crear desde cero" (parte limpio) y, para repetir un estado, mirando `localStorage` (`modully-borrador-v1`, `modully-bosquejo-v1`); al terminar se borran los datos de prueba.
+- Las pruebas de un diseño nuevo conviene hacerlas con "Crear desde cero" (parte limpio) y, para repetir un estado, mirando `localStorage` (`modully-borrador-v1`, `modully-bosquejo-v1`, `modully-ajustes-v1` para gamas, colores propios y cuenta); al terminar se borran los datos de prueba.
 - Antes de tocar el paso del boceto a limpio, la modulación o los herrajes se leen `CONTEXTO_PROYECTO.md` y la memoria del proyecto: las normas del carpintero mandan (por ejemplo: con boceto se respetan los módulos dibujados, los aéreos van alineados con los bajos, los módulos van unidos).
+- El servidor de desarrollo escucha en el puerto 3000, pero en este equipo Docker/WSL también lo usan y `localhost:3000` puede mostrar "Hello World!": se abre `http://127.0.0.1:3000`.
 - La versión publicada se revisa en https://modully001.vercel.app. En Vercel solo van `VITE_SUPABASE_URL` y `VITE_SUPABASE_KEY`; la clave de Gemini vive en Supabase y nunca va a Vercel. El conector de Vercel de Claude no ve el equipo "Ferry Digital" ni puede crear proyectos: eso se hace desde el panel de Vercel.
 
 ## 5. Principios del proyecto
 
 - **Una sola fuente de geometría:** `boxes.ts` (`buildBoxes`). La escena, el listado de corte (BOM) y la exportación a Fusion leen de ahí.
 - Las medidas que el usuario no sabe de antemano se **preguntan** (zócalo, alto del muro, espesor del mesón, altura del salpicadero…) con el valor sugerido ya puesto; en los formularios nunca se escribe la palabra "sugerido".
-- Los precios no se fijan en el código: salen de la tabla "Mis costos" del usuario.
+- Los precios no se fijan en el código: salen de la tabla de costos del usuario (Configuración → Costos, o la del proyecto si se editó en Precios).
 - Las piezas que ocupan espacio (visto, dilatada, cascada) van **dentro de la medida general**: restan al módulo, no se suman al muro.
 - Las ediciones manuales no pueden crear choques nuevos entre módulos o electrodomésticos.
 - "Optimizar modulación" es código con reglas escritas, no IA. Una regla nueva se escribe en el código y se aplica siempre igual.

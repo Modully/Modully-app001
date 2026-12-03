@@ -12,9 +12,13 @@ Publicada en https://modully001.vercel.app (cada push a `main` del remoto `modul
 2. Crear `.env.local` en la raíz con:
    - `VITE_SUPABASE_URL` y `VITE_SUPABASE_KEY`: cuentas, proyectos, biblioteca y documentos (Supabase, proyecto *Modully*).
    - `GEMINI_API_KEY` (o `VITE_GEMINI_API_KEY`): foto con IA y lectura del boceto. Si falta, la app usa la función `gemini` de Supabase, que guarda la clave en el servidor (en Vercel no va la clave de Gemini).
-3. Levantar la app: `npm run dev` y abrir http://localhost:3000
+3. Levantar la app: `npm run dev` y abrir http://localhost:3000 (si en tu equipo Docker o WSL usan ese puerto y sale otra cosa, abre http://127.0.0.1:3000)
 
 Para revisar tipos: `npx tsc --noEmit`. Para compilar: `npm run build`.
+
+## Configuración dentro de la app
+
+La pestaña **Configuración** tiene cuatro partes: **Gamas** (baja, media y alta, con las gamas que se quieran: calibres, colores, herrajes y corredera; al empezar una cocina se pregunta cuál usar), **Costos** (tabla general de precios), **Cuenta** (datos, logo y empresa de la cotización) y **Colores** (subir o quitar). Se guarda en el equipo y, con sesión, en la cuenta. Detalle en [CONTEXTO_PROYECTO.md](CONTEXTO_PROYECTO.md).
 
 ## Repositorio
 

@@ -1,6 +1,6 @@
 # Resumen de cambios UI/UX, Render 3D y Foto con IA — Modully
 
-Fecha: 2026-11-26  
+Fecha: 2026-11-26 (documento histórico del rediseño; los cambios posteriores están en CONTEXTO_PROYECTO.md)  
 Alcance: Rediseño visual completo (estilo minimalista Linear / Apple / Figma) y mejoras del motor 3D / Renderizado sin modificar lógica de negocio, medidas, cálculos, despiece ni rutas de datos.
 
 ---
