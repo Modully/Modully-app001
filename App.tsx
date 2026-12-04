@@ -1316,8 +1316,12 @@ export default function App() {
   const colorearSeleccion = (nombre: string | null, igual = estIgual, est = estColor) => {
     boxes.filter(b => b.kind === 'front' && b.moduleId && seleccion.includes(b.moduleId)).forEach(b => ajustarPieza(b.id, { color: nombre ?? undefined }));
     // la estructura (laterales, bases, entrepaños…) del mismo color de la fachada o del color elegido, siempre RH
+    // regla: lo que se ve sin muro (laterales expuestos), los puentes en L y las golas van siempre del color de la fachada; el fondo no se toca
     const nom = igual ? nombre : est;
-    boxes.filter(b => ['lower', 'upper', 'tall'].includes(b.kind) && b.moduleId && seleccion.includes(b.moduleId)).forEach(b => ajustarPieza(b.id, { color: nom ? `${nom} RH` : undefined }));
+    boxes.filter(b => b.kind === 'panel' && b.moduleId && seleccion.includes(b.moduleId) && !/^(Espaldar|Fondo)|fondo/.test(b.name)).forEach(b => {
+      const vistoFachada = b.expuesto || /^(Gola superior|Gola media|Puente L|Frente interior|Visto|Pieza de dilatación|Dilatada)/.test(b.name);
+      ajustarPieza(b.id, { color: vistoFachada ? (nombre ?? undefined) : nom ? `${nom} RH` : undefined });
+    });
   };
   const colorFachadaSel = () => { const c = boxes.find(b => b.kind === 'front' && b.moduleId && seleccion.includes(b.moduleId))?.ajuste?.color; return c ?? null; };
   const ajustarPieza = (id: string, patch: AjustePieza | null) => setAjustesPieza(prev => {
