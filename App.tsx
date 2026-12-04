@@ -47,6 +47,7 @@ import type { CounterExtras, Box as BoxData, AjustePieza } from './boxes';
 import { cajasDeDivisiones, grupoDe, type Division } from './divisiones';
 import { closetDerived } from './boxes';
 import { PuertaCfg, DEFAULT_PUERTA, conTapaluz } from './puertas';
+import { describirCocina } from './cotizacion';
 import type { IslandItem, ColumnItem, WindowItem, ClosetConfig, CajonTipo } from './types';
 import { DEFAULT_CLOSET, DEFAULT_FIT, DEFAULT_ARM, esEquipoTorre } from './types';
 import type { ClosetFit } from './types';
@@ -7349,7 +7350,7 @@ export default function App() {
                 nombreResto={cfg.id === 'cocinas' ? 'Zócalo, rellenos y mesón' : cfg.name}
                 datos={{
                   cliente: productoActivo?.cliente ?? '', proyecto: productoActivo?.nombre ?? '', producto: cfg.id === 'cocinas' ? 'Cocina integral' : cfg.singular.charAt(0).toUpperCase() + cfg.singular.slice(1),
-                  descripcion: [cfg.id === 'cocinas' ? (layout === 'L_SHAPE' ? 'En L' : layout === 'U_SHAPE' ? 'En U' : 'Lineal') : '', `${wallA}${layout !== 'STRAIGHT' && cfg.id === 'cocinas' ? ` × ${wallB}` : ''} mm`, `alto ${spaceHeight} mm`, faceColor ? `fachada ${faceColor}` : ''].filter(Boolean).join(' · '),
+                  descripcion: cfg.id === 'cocinas' ? describirCocina({ layout, wallA, wallB, spaceHeight, acabados, corredera: corredera.tipo, hasZocalo, zocaloHeight, hasCounter, counterThickness, modules: labeledModules }) : [`${wallA} mm`, `alto ${spaceHeight} mm`, faceColor ? `fachada ${faceColor}` : ''].filter(Boolean).join(' · '),
                 }}
                 onGuardarCotizacion={productoActivo ? async (archivo, nombre) => { await subirDocumentos(productoActivo.id, [{ tipo: 'cotizacion', nombre, archivo }], false); } : undefined}
                 onContinuarEntregables={() => setActiveTab(lastDeliverableTab)} />

@@ -1,4 +1,6 @@
 import type { Costeo } from './costos';
+import type { Acabados } from './colores';
+import type { KitchenModule } from './types';
 
 /**
  * Documento de cotización para el cliente: HTML maquetado para pantalla, enlace e impresión (A4).
@@ -47,6 +49,38 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 const $ = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`;
 const fechaLarga = (d: Date) => d.toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
 const renglones = (t: string) => t.split('\n').map(x => x.trim()).filter(Boolean).map(x => `<li>${esc(x)}</li>`).join('');
+
+/** Descripción de una cocina para la cotización: medidas, colores y calibres de bajos y aéreos, y herrajes. Cada línea va aparte */
+export function describirCocina(p: { layout: 'STRAIGHT' | 'L_SHAPE' | 'U_SHAPE'; wallA: number; wallB: number; spaceHeight: number; acabados: Acabados; corredera: 'full' | 'oculta'; hasZocalo: boolean; zocaloHeight: number; hasCounter: boolean; counterThickness: number; modules: KitchenModule[] }): string {
+  const { acabados: a } = p;
+  const n = (x: number) => String(x).replace('.', ',');
+  const bajos = p.modules.filter(m => m.type === 'LOWER').length, aereos = p.modules.filter(m => m.type === 'UPPER').length;
+  const forma = p.layout === 'L_SHAPE' ? 'en L' : p.layout === 'U_SHAPE' ? 'en U' : 'lineal';
+  const largo = p.layout === 'STRAIGHT' ? `${p.wallA} mm de largo` : `${p.wallA} × ${p.wallB} mm`;
+  const cantidad = [bajos ? `${bajos} ${bajos === 1 ? 'mueble bajo' : 'muebles bajos'}` : '', aereos ? `${aereos} ${aereos === 1 ? 'aéreo' : 'aéreos'}` : ''].filter(Boolean).join(' y ');
+  const lineas: string[] = [`Cocina integral ${forma}, ${largo} y ${p.spaceHeight} mm de alto${cantidad ? `, con ${cantidad}` : ''}.`];
+  const est = (t: Acabados['MB']['est']) => `estructura en ${t.color} de ${n(t.cal)} mm${t.rh ? ' (resistente a la humedad)' : ''}`;
+  const fach = (t: Acabados['MB']['fach']) => `fachada en ${t.color} de ${n(t.cal)} mm`;
+  if (bajos) lineas.push(`Muebles bajos: ${est(a.MB.est)}; ${fach(a.MB.fach)}.`);
+  if (aereos) {
+    const f = a.MA.fach.color ? a.MA.fach : a.MB.fach;
+    const vidrio = p.modules.filter(m => m.type === 'UPPER' && m.vidrio).length;
+    lineas.push(`Muebles aéreos: ${est(a.MA.est)}; ${fach(f)}${a.aereoAbre === 'alras' ? ', puertas al ras con tirador' : ', puertas con pestaña inferior'}${vidrio ? `; ${vidrio} ${vidrio === 1 ? 'mueble' : 'muebles'} con puertas de vidrio bronce y marco de aluminio negro` : ''}.`);
+  }
+  lineas.push(`Fondos en ${a.MB.fondo.color} de ${n(a.MB.fondo.cal)} mm.`);
+  const h = a.herrajes;
+  const herr = [
+    p.modules.some(m => m.type === 'UPPER' && (m.frontsLayout === 'upper-door2-h' || m.frontsLayout === 'hood-h')) ? 'bisagras en puertas y pistones en los aéreos de apertura horizontal' : 'bisagras en puertas',
+    p.corredera === 'oculta' ? 'correderas ocultas (riel bajo el cajón)' : 'correderas de extensión total',
+    a.gola === 'aluminio' ? 'perfil gola en aluminio' : 'gola en melamina' + (a.golaCorrida ? ' corrida' : ''),
+    h.zocaloAluminio ? 'zócalo en aluminio con patas plásticas' : '',
+    h.platillero ? 'platillero' : '', h.condimentero ? 'condimentero' : '', h.basurera ? 'basurera' : '', h.cubiertero ? 'cubiertero' : '', h.esquinaMagica ? 'esquina mágica' : '',
+  ].filter(Boolean);
+  lineas.push(`Herrajes: ${herr.join(', ')}.`);
+  const extra = [p.hasZocalo ? `zócalo de ${p.zocaloHeight} mm` : '', p.hasCounter ? `mesón de ${p.counterThickness} mm de espesor` : ''].filter(Boolean);
+  if (extra.length) lineas.push(`Incluye ${extra.join(' y ')}.`);
+  return lineas.join('\n');
+}
 
 /** Renglones de la cotización: el mueble completo o cada módulo, con precios de venta que suman el total exacto */
 export function renglonesCotizacion(d: DatosCotizacion): { concepto: string; detalle: string; cant: number; unitario: number; total: number }[] {
@@ -114,7 +148,7 @@ export function htmlCotizacion(d: DatosCotizacion): string {
 </div>
 <table>
   <thead><tr><th>Concepto</th><th class="n">Cant.</th><th class="n">Valor unitario</th><th class="n">Total</th></tr></thead>
-  <tbody>${filas.map(f => `<tr><td>${esc(f.concepto)}${f.detalle ? `<small>${esc(f.detalle)}</small>` : ''}</td><td class="n">${f.cant}</td><td class="n">${$(f.unitario)}</td><td class="n">${$(f.total)}</td></tr>`).join('')}</tbody>
+  <tbody>${filas.map(f => `<tr><td>${esc(f.concepto)}${f.detalle ? `<small>${esc(f.detalle).replace(/\n/g, '<br>')}</small>` : ''}</td><td class="n">${f.cant}</td><td class="n">${$(f.unitario)}</td><td class="n">${$(f.total)}</td></tr>`).join('')}</tbody>
 </table>
 <div class="totales"><div class="grande"><span>Total</span><span>${$(total)}</span></div></div>
 <div class="pago"><b>Forma de pago:</b> anticipo del ${e.anticipo} % (${$(anticipo)}) para iniciar la fabricación y saldo de ${$(saldo)} contra entrega e instalación.</div>

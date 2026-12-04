@@ -417,7 +417,7 @@ const VistaCotizacion: React.FC<{ costeo: ReturnType<typeof costear>; empresa: E
           <label className="text-xs font-bold text-slate-600 space-y-1 block"><span>Cliente</span><input value={cliente} onChange={e => setCliente(e.target.value)} className={campo} /></label>
           <label className="text-xs font-bold text-slate-600 space-y-1 block"><span>Proyecto</span><input value={proyecto} onChange={e => setProyecto(e.target.value)} className={campo} /></label>
           <label className="text-xs font-bold text-slate-600 space-y-1 block"><span>Producto</span><input value={producto} onChange={e => setProducto(e.target.value)} className={campo} /></label>
-          <label className="text-xs font-bold text-slate-600 space-y-1 block"><span>Descripción</span><input value={descripcion} onChange={e => setDescripcion(e.target.value)} className={campo} /></label>
+          <label className="text-xs font-bold text-slate-600 space-y-1 block"><span>Descripción</span><textarea value={descripcion} onChange={e => setDescripcion(e.target.value)} rows={Math.min(10, descripcion.split('\n').length + 1)} className={campo} /></label>
           <label className="text-xs font-bold text-slate-600 space-y-1 block"><span>Cantidad</span><Num value={cantidad} onChange={n => setCantidad(Math.max(1, Math.round(n)))} /></label>
           <div className="text-xs font-bold text-slate-600 space-y-1"><span>Detalle para el cliente</span>
             <div className="grid grid-cols-2 gap-1">{([['mueble', 'Mueble completo'], ['modulo', 'Por módulo']] as const).map(([k, l]) => (
