@@ -1233,7 +1233,7 @@ const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0,
         polygonOffsetUnits={1}
       />
       {!isL && !isD && <Edges color={isResizing ? "#10b981" : (isDragging ? "#6366f1" : (marked ? "#f59e0b" : (selected ? "#ef4444" : "#3b2a1a")))} linewidth={isDragging || isResizing || selected || marked ? 3 : 1} />}
-      {isP && pocketGeos && (
+      {isP && !isD && pocketGeos && ( // si el módulo se dibuja por sus piezas (se ve el interior), el bloque macizo con hueco sobra
         <>
           <mesh position={[0, pocketGeos.shift, 0]} castShadow receiveShadow>
             <boxGeometry args={[module.width / 1000, pocketGeos.lowerH, module.depth / 1000]} />
