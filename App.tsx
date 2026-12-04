@@ -684,6 +684,8 @@ export default function App() {
   useEffect(() => { sesionActual().then(s => { setCorreoSesion(s?.user.email ?? null); if (s) sincronizarAjustes(); }).catch(() => {}); return alCambiarSesion(s => { setCorreoSesion(s?.user.email ?? null); if (s) sincronizarAjustes(); }); }, []);
   const [focoEsquema, setFocoEsquema] = useState<Foco>(null); // zona del esquema que se está configurando en Configuración de módulos
   const [aperturaModo, setAperturaModo] = useState<'off' | 'abierto' | 'cerrado'>('off'); // 3D: puertas y cajones: apagado, todo abierto o todo cerrado (con clic en cada frente se abre o cierra solo)
+  const [colorAbierto, setColorAbierto] = useState(false); // panel Color & Material desplegado
+  const [seleccion, setSeleccion] = useState<string[]>([]); // módulos elegidos en el 3D (Shift + clic para varios)
   const [busquedaColor, setBusquedaColor] = useState(''); // buscador de colores del panel Color & Material
   const [isModulosModalOpen, setIsModulosModalOpen] = useState(false); // Configuración de módulos: colores y sistema, mesón, dilatación
   const guiaEspacio = useRef(false); // diseño nuevo: Espacio se abrió solo y al aplicarlo sigue Configuración de módulos
@@ -1307,6 +1309,10 @@ export default function App() {
   const boxes = useMemo(() => (Object.keys(ajustesPieza).length
     ? boxesConDiv.map(b => { const x = ajustesPieza[b.id]; return x ? { ...b, x: b.x + (x.dx ?? 0), y: b.y + (x.dy ?? 0), z: b.z + (x.dz ?? 0), sx: x.sx ?? b.sx, sy: x.sy ?? b.sy, sz: x.sz ?? b.sz, ajuste: x } : b; })
     : boxesConDiv), [boxesConDiv, ajustesPieza]);
+  // Color solo de los módulos elegidos: sus frentes (puertas y cajones) llevan el color como ajuste de pieza; null los vuelve al color general
+  const colorearSeleccion = (nombre: string | null) => {
+    boxes.filter(b => b.kind === 'front' && b.moduleId && seleccion.includes(b.moduleId)).forEach(b => ajustarPieza(b.id, { color: nombre ?? undefined }));
+  };
   const ajustarPieza = (id: string, patch: AjustePieza | null) => setAjustesPieza(prev => {
     if (!patch) { const { [id]: _quitar, ...resto } = prev; return resto; }
     return { ...prev, [id]: { ...prev[id], ...patch } };
@@ -6552,6 +6558,7 @@ export default function App() {
                   aperturaModo={aperturaModo}
                   onGuardarModulo={guardarModuloEnBiblioteca}
                   onAjustarPieza={ajustarPieza}
+                  onSeleccion={setSeleccion}
                   divisiones={divisiones}
                   onDivision={cambiarDivision}
                   laminaPiezas={{ largo: acabados.laminaLargo, ancho: 1800 }}
@@ -7144,11 +7151,18 @@ export default function App() {
               <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5 no-scrollbar">
                 {/* Selector rápido de Color & Material */}
                 <div className="space-y-2.5">
+                  {(() => {
+                    const multi = seleccion.length >= 2;
+                    const abierto = colorAbierto || multi;
+                    return (<>
                   <div className="flex items-center justify-between">
-                    <div>
-                      <div className="text-xs font-semibold tracking-tight text-slate-900">Color & Material</div>
-                      <div className="text-[11px] text-slate-500">{acabados.MB.fach.color || faceColor}</div>
-                    </div>
+                    <button type="button" onClick={() => setColorAbierto(o => !o)} aria-expanded={abierto} className="flex items-center gap-1.5 text-left" title={abierto ? 'Contraer' : 'Desplegar'}>
+                      <ChevronDown size={14} className={`text-slate-400 transition-transform ${abierto ? '' : '-rotate-90'}`} />
+                      <span>
+                        <span className="block text-xs font-semibold tracking-tight text-slate-900">Color & Material</span>
+                        <span className="block text-[11px] text-slate-500">{multi ? `${seleccion.length} módulos elegidos` : (acabados.MB.fach.color || faceColor)}</span>
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setIsModulosModalOpen(true)}
@@ -7157,6 +7171,9 @@ export default function App() {
                       Personalizar
                     </button>
                   </div>
+                  {abierto && <>
+                  <div className="text-[10px] text-slate-400 leading-snug">{multi ? 'Toca un color y se lo pones solo a los módulos elegidos. Shift + clic suma o quita módulos.' : 'Shift + clic en varios módulos para ponerles color solo a ellos.'}</div>
+                  {multi && <button type="button" onClick={() => colorearSeleccion(null)} className="text-[11px] font-medium text-slate-500 hover:text-indigo-600 hover:underline">Volver al color general</button>}
                   <div className="relative">
                     <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
@@ -7171,7 +7188,8 @@ export default function App() {
                   {(() => {
                     const q = busquedaColor.trim();
                     const lista = q ? buscarColores(q) : ['Blanco', 'Arena', 'Riviera', 'Bosco', 'Nuez', 'Humo', 'Risco', 'Negro'].map(n => colorDeCatalogo(n)!).filter(Boolean);
-                    const actual = (acabados.MB.fach.color || faceColor).toLowerCase();
+                    const coloresSel = [...new Set(boxes.filter(b => b.kind === 'front' && b.moduleId && seleccion.includes(b.moduleId)).map(b => b.ajuste?.color ?? ''))];
+                    const actual = (multi ? (coloresSel.length === 1 ? coloresSel[0] : '') : (acabados.MB.fach.color || faceColor)).toLowerCase();
                     if (q && lista.length === 0) return <div className="text-[11px] text-slate-400 px-1">No hay colores que se llamen "{q}".</div>;
                     return (
                       <div className={q ? 'grid grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-0.5' : 'flex flex-wrap gap-2'}>
@@ -7183,7 +7201,7 @@ export default function App() {
                             <button
                               key={cat.nombre}
                               type="button"
-                              onClick={() => setTablero('MB', 'fach', { color: cat.nombre })}
+                              onClick={() => (multi ? colorearSeleccion(cat.nombre) : setTablero('MB', 'fach', { color: cat.nombre }))}
                               title={`${cat.nombre} · ${cat.grupo}${veta ? ' · con veta' : ''}`}
                               aria-label={`Color ${cat.nombre}`}
                               className={q ? `flex items-center gap-2 p-1 rounded-lg border text-left ${activo ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:border-slate-300'}` : `w-7 h-7 rounded-lg border transition-all ${activo ? 'ring-2 ring-indigo-600 ring-offset-1 border-slate-400 scale-105' : 'border-slate-300 hover:scale-105'}`}
@@ -7198,6 +7216,9 @@ export default function App() {
                         })}
                       </div>
                     );
+                  })()}
+                  </>}
+                    </>);
                   })()}
                 </div>
 

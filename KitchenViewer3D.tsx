@@ -3636,6 +3636,7 @@ interface KitchenViewer3DProps {
   visibility?: { upper: boolean; lower: boolean; counter: boolean; appliances: boolean; puntos?: boolean; isla?: boolean; muros?: boolean; doors?: boolean; shelves?: boolean; cajonero?: boolean; costado?: boolean; dims?: boolean; wallA?: boolean; wallB?: boolean; wallC?: boolean; hoja?: boolean; marco?: boolean; tapaluz?: boolean };
   collisions?: Box[]; // cajas que chocan: se marcan en rojo
   measureMode?: boolean; // cinta métrica activa: la escena solo se mira y se mide
+  onSeleccion?: (ids: string[]) => void; // módulos elegidos (clic, y Shift + clic para varios): la app les pone color solo a ellos
   onAjustarPieza?: (id: string, patch: AjustePieza | null) => void; // edita una pieza del módulo aislado (medidas, color, canto, nombre); null la restablece
   infoPieza?: (id: string) => PiezaInfo | null; // valores de la lista de corte de la pieza sin ajustes
   divisiones?: Record<string, Division[]>; // divisiones interiores agregadas a cada módulo
@@ -3649,7 +3650,7 @@ interface KitchenViewer3DProps {
 export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
   wallThickMm, puertaApi, colores, verCorte,
   layout, lArm, wallA, wallB, wallC, spaceHeight, floorWidth, floorLength, modules: modulesIn, boxes: boxesIn, ventanas = [], appliances, puntos = [], onAbrirIsla, hasIsland, island, islands = [], onEditIsland, onEditWall, closetForm, fitApi, onDeleteIsland, viewMode, hasZocalo, zocaloHeight = 100,
-  hasLeftClosure, hasRightClosure, counterExtras, onMergeModules, onDeleteModule, onSplitModule, onEditModuleDimension, onEditModuleMeasure, onSetModuleTopEdge, onSetModuleVistos, onSetModuleFronts, onPatchModule, permiteVidrio, onSplitHorizontal, onSplitDepth, onExtendFace, onJoinCorner, onSetCornerFronts, onSplitCorner, onEditCornerArm, counterSettings, onEditCounter, onDragModule, onResizeEdge, onMoveAppliance, visibility, collisions = [], measureMode = false, aperturaModo = 'off', onGuardarModulo, onAjustarPieza, infoPieza, divisiones, onDivision, laminaPiezas = { largo: 2400, ancho: 1800 }, onResizeJunction
+  hasLeftClosure, hasRightClosure, counterExtras, onMergeModules, onDeleteModule, onSplitModule, onEditModuleDimension, onEditModuleMeasure, onSetModuleTopEdge, onSetModuleVistos, onSetModuleFronts, onPatchModule, permiteVidrio, onSplitHorizontal, onSplitDepth, onExtendFace, onJoinCorner, onSetCornerFronts, onSplitCorner, onEditCornerArm, counterSettings, onEditCounter, onDragModule, onResizeEdge, onMoveAppliance, visibility, collisions = [], measureMode = false, aperturaModo = 'off', onGuardarModulo, onAjustarPieza, onSeleccion, infoPieza, divisiones, onDivision, laminaPiezas = { largo: 2400, ancho: 1800 }, onResizeJunction
 }) => {
   const controlsRef = useRef<any>(null);
   // botones Isla y Muros de la barra de vistas: ocultan las islas (con su mesón, campana y piezas) y los muros
@@ -3687,11 +3688,19 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
   const selectModule = (id: string, additive?: boolean) => {
     ultimoToque.current = { id, t: Date.now() };
     setSelectedCounter(null); setEditingCounter(null);
+    // con varios ya elegidos, Shift + clic suma o quita ese módulo de la selección
+    if (additive && pair.length >= 2) {
+      const resto = pair.includes(id) ? pair.filter(x => x !== id) : [...pair, id];
+      if (resto.length < 2) { setPair([]); setSelectedId(resto[0] ?? null); } else setPair(resto);
+      setEditingId(null); return;
+    }
     if (additive && selectedId && selectedId !== id) { setPair([selectedId, id]); setSelectedId(null); setEditingId(null); return; }
     setPair([]); setSelectedId(id);
     setContextId(prev => (prev === id ? prev : null));
   };
   const [editingId, setEditingId] = useState<string | null>(null);
+  const eleccionClave = (pair.length >= 2 ? pair : selectedId ? [selectedId] : []).join('|');
+  useEffect(() => { onSeleccion?.(eleccionClave ? eleccionClave.split('|') : []); }, [eleccionClave]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const triple = (e: MouseEvent) => {
       if (e.detail < 3 || measureMode || !ultimoToque.current || Date.now() - ultimoToque.current.t > 1200) return;
