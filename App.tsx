@@ -2587,7 +2587,7 @@ export default function App() {
       setActiveTab('bosquejo');
     }
   };
-  const crearDesdeBosquejo = (d: DatosBosquejo, foto?: string, evidencias?: EvidenciasBoceto) => {
+  const crearDesdeBosquejo = (d: DatosBosquejo, foto?: string, evidencias?: EvidenciasBoceto, enLimpio = false) => {
     // un boceto nuevo es un diseño nuevo: parte de los valores normales del producto, no del diseño que estaba abierto
     const pend = productoPendiente.current; productoPendiente.current = null;
     limpiarDisenoAnterior(d.producto);
@@ -2608,7 +2608,7 @@ export default function App() {
     setWallA(d.A); setSpaceHeight(d.alto);
     setBosquejoListo(true);
     if (d.producto === 'cocinas') setActiveView('3d');
-    setActiveTab('design');
+    setActiveTab(enLimpio ? 'bosquejo' : 'design'); // con enLimpio se queda en Boceto y muestra el plano en limpio
     if (d.producto === 'puertas') return;
     setLayout(d.forma); setLArm(d.brazo); setWallB(d.B); setWallC(d.C);
     // muros a los lados del muro A (mueble entre muros): en la app son los muros de cierre izquierdo y derecho

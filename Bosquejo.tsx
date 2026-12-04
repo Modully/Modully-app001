@@ -535,7 +535,7 @@ export const restaurarBosquejo = (estado: ReturnType<typeof estadoBosquejoParaNu
   catch { try { localStorage.setItem(CLAVE_BOSQUEJO, JSON.stringify({ ...s, fotos: [] })); localStorage.setItem(CLAVE_BOSQUEJO_HAY, '1'); } catch { /* sin espacio */ } }
 };
 
-export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo, foto?: string, evidencias?: EvidenciasBoceto) => void }> = ({ actual, onCrear }) => {
+export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo, foto?: string, evidencias?: EvidenciasBoceto, enLimpio?: boolean) => void }> = ({ actual, onCrear }) => {
   const [g0] = useState(leerBosquejoGuardado);
   const [fotos, setFotos] = useState<{ vista: string; ia: string }[]>(() => (Array.isArray(g0?.fotos) ? g0.fotos : []));
   const [pistas, setPistas] = useState<Pistas>(() => g0?.pistas ?? PISTAS_AUTO);
@@ -701,6 +701,19 @@ export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo,
               const marcar = (clave: string) => setEditados(e => ({ ...e, [k]: [...new Set([...(e[k] ?? []), clave])] }));
               const editando = editarCard === k;
               const modCount = d.bajos?.length || d.modulos.length;
+              const crear = (enLimpio: boolean) => {
+                const unid = { auto: 'la app decide', cm: 'centímetros', mm: 'milímetros', m: 'metros' }[pistas.unidades] ?? pistas.unidades;
+                const notas = [
+                  pistas.notas.trim() ? `Notas del carpintero:\n${pistas.notas.trim()}` : '',
+                  `Tipo de dibujo: ${pistas.dibujo === 'auto' ? 'la app decide' : pistas.dibujo}. Unidades: ${unid}.`,
+                  q?.nombre ? `Mueble: ${q.nombre}` : '',
+                  lectura.r?.resumen ? `Lo que se entendió: ${lectura.r.resumen}` : '',
+                  q?.detalle ? `Detalle leído dentro de los muebles: ${q.detalle}` : '',
+                  q && q.dudas.length ? `Dudas de la lectura:\n- ${q.dudas.join('\n- ')}` : '',
+                  (editados[k] ?? []).length ? `Datos corregidos a mano: ${(editados[k] ?? []).join(', ')}` : '',
+                ].filter(Boolean).join('\n\n');
+                onCrear(d, foto ?? undefined, { fotos: fotos.map(f => f.vista), notas }, enLimpio);
+              };
 
               return (
                 <React.Fragment key={k}>
@@ -758,22 +771,18 @@ export const Bosquejo: React.FC<{ actual: SectionId; onCrear: (d: DatosBosquejo,
                     <button
                       type="button"
                       disabled={bloquea}
-                      onClick={() => {
-                        const unid = { auto: 'la app decide', cm: 'centímetros', mm: 'milímetros', m: 'metros' }[pistas.unidades] ?? pistas.unidades;
-                        const notas = [
-                          pistas.notas.trim() ? `Notas del carpintero:\n${pistas.notas.trim()}` : '',
-                          `Tipo de dibujo: ${pistas.dibujo === 'auto' ? 'la app decide' : pistas.dibujo}. Unidades: ${unid}.`,
-                          q?.nombre ? `Mueble: ${q.nombre}` : '',
-                          lectura.r?.resumen ? `Lo que se entendió: ${lectura.r.resumen}` : '',
-                          q?.detalle ? `Detalle leído dentro de los muebles: ${q.detalle}` : '',
-                          q && q.dudas.length ? `Dudas de la lectura:\n- ${q.dudas.join('\n- ')}` : '',
-                          (editados[k] ?? []).length ? `Datos corregidos a mano: ${(editados[k] ?? []).join(', ')}` : '',
-                        ].filter(Boolean).join('\n\n');
-                        onCrear(d, foto ?? undefined, { fotos: fotos.map(f => f.vista), notas });
-                      }}
+                      onClick={() => crear(false)}
                       className="w-full rounded-xl px-5 py-3.5 text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-white disabled:opacity-40 transition-colors shadow-sm"
                     >
                       Ver mi diseño en 3D →
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bloquea}
+                      onClick={() => crear(true)}
+                      className="w-full rounded-xl px-5 py-2.5 text-sm font-semibold bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 disabled:opacity-40 transition-colors"
+                    >
+                      Ver mi boceto en limpio
                     </button>
 
                     <button
