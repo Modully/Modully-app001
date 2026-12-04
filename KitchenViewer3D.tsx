@@ -3922,7 +3922,7 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [piezaSel, piezaCard]);
-  const ajusteHex = (b: Box): string | undefined => (b.ajuste?.color ? colorDeCatalogo(b.ajuste.color)?.hex : undefined);
+  const ajusteHex = (b: Box): string | undefined => (b.ajuste?.color ? colorDeCatalogo(b.ajuste.color.replace(/\s+RH$/i, ''))?.hex : undefined);
   const sostenido = useRef<{ t: ReturnType<typeof setTimeout> | null; ocultada: boolean }>({ t: null, ocultada: false });
   const piezaProps = (b: Box) => (moduloAislado && !measureMode && !modoAbrir && b.moduleId === moduloAislado ? {
     raycast: THREE.Mesh.prototype.raycast,

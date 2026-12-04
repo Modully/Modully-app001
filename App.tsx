@@ -686,6 +686,8 @@ export default function App() {
   const [focoEsquema, setFocoEsquema] = useState<Foco>(null); // zona del esquema que se está configurando en Configuración de módulos
   const [aperturaModo, setAperturaModo] = useState<'off' | 'abierto' | 'cerrado'>('off'); // 3D: puertas y cajones: apagado, todo abierto o todo cerrado (con clic en cada frente se abre o cierra solo)
   const [colorAbierto, setColorAbierto] = useState(false); // panel Color & Material desplegado
+  const [estIgual, setEstIgual] = useState(true); // módulos elegidos: ¿la estructura va del mismo color de la fachada?
+  const [estColor, setEstColor] = useState('Blanco'); // si no: color de la estructura (Blanco RH de entrada)
   const [seleccion, setSeleccion] = useState<string[]>([]); // módulos elegidos en el 3D (Shift + clic para varios)
   const [busquedaColor, setBusquedaColor] = useState(''); // buscador de colores del panel Color & Material
   const [isModulosModalOpen, setIsModulosModalOpen] = useState(false); // Configuración de módulos: colores y sistema, mesón, dilatación
@@ -1311,9 +1313,13 @@ export default function App() {
     ? boxesConDiv.map(b => { const x = ajustesPieza[b.id]; return x ? { ...b, x: b.x + (x.dx ?? 0), y: b.y + (x.dy ?? 0), z: b.z + (x.dz ?? 0), sx: x.sx ?? b.sx, sy: x.sy ?? b.sy, sz: x.sz ?? b.sz, ajuste: x } : b; })
     : boxesConDiv), [boxesConDiv, ajustesPieza]);
   // Color solo de los módulos elegidos: sus frentes (puertas y cajones) llevan el color como ajuste de pieza; null los vuelve al color general
-  const colorearSeleccion = (nombre: string | null) => {
+  const colorearSeleccion = (nombre: string | null, igual = estIgual, est = estColor) => {
     boxes.filter(b => b.kind === 'front' && b.moduleId && seleccion.includes(b.moduleId)).forEach(b => ajustarPieza(b.id, { color: nombre ?? undefined }));
+    // la estructura (laterales, bases, entrepaños…) del mismo color de la fachada o del color elegido, siempre RH
+    const nom = igual ? nombre : est;
+    boxes.filter(b => ['lower', 'upper', 'tall'].includes(b.kind) && b.moduleId && seleccion.includes(b.moduleId)).forEach(b => ajustarPieza(b.id, { color: nom ? `${nom} RH` : undefined }));
   };
+  const colorFachadaSel = () => { const c = boxes.find(b => b.kind === 'front' && b.moduleId && seleccion.includes(b.moduleId))?.ajuste?.color; return c ?? null; };
   const ajustarPieza = (id: string, patch: AjustePieza | null) => setAjustesPieza(prev => {
     if (!patch) { const { [id]: _quitar, ...resto } = prev; return resto; }
     return { ...prev, [id]: { ...prev[id], ...patch } };
@@ -7174,6 +7180,30 @@ export default function App() {
                   </div>
                   {abierto && <>
                   <div className="text-[10px] text-slate-400 leading-snug">{multi ? 'Toca un color y se lo pones solo a los módulos elegidos. Shift + clic suma o quita módulos.' : 'Shift + clic en varios módulos para ponerles color solo a ellos.'}</div>
+                  {multi && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+                      <div className="text-[11px] font-semibold text-slate-800">¿La estructura va del mismo color de la fachada?</div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {([[true, 'Sí'], [false, 'No']] as const).map(([v, t]) => (
+                          <button key={t} type="button" onClick={() => { setEstIgual(v); colorearSeleccion(colorFachadaSel(), v, estColor); }}
+                            className={`py-1.5 rounded-lg text-[10px] font-black uppercase border-2 ${estIgual === v ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'}`}>{t}</button>
+                        ))}
+                      </div>
+                      {!estIgual && (
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold text-slate-500">Color de la estructura</div>
+                          <div className="flex flex-wrap gap-2">
+                            {['Blanco', 'Arena', 'Riviera', 'Bosco', 'Nuez', 'Humo', 'Risco', 'Negro'].map(n => colorDeCatalogo(n)).filter(Boolean).map(cat => (
+                              <button key={cat!.nombre} type="button" onClick={() => { setEstColor(cat!.nombre); colorearSeleccion(colorFachadaSel(), false, cat!.nombre); }}
+                                title={cat!.nombre === 'Blanco' ? 'Blanco RH' : `${cat!.nombre} RH`} aria-label={`Estructura ${cat!.nombre}`}
+                                className={`w-7 h-7 rounded-lg border transition-all ${estColor === cat!.nombre ? 'ring-2 ring-indigo-600 ring-offset-1 border-slate-400 scale-105' : 'border-slate-300 hover:scale-105'}`} style={{ background: cat!.hex }} />
+                            ))}
+                          </div>
+                          <div className="text-[10px] text-slate-400">{estColor === 'Blanco' ? 'Blanco RH' : `${estColor} RH`}</div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {multi && <button type="button" onClick={() => colorearSeleccion(null)} className="text-[11px] font-medium text-slate-500 hover:text-indigo-600 hover:underline">Volver al color general</button>}
                   <div className="relative">
                     <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
@@ -7632,10 +7662,10 @@ export default function App() {
                   </div>
                 </div>
               )}
-              {!bosquejoListo && labeledModules.length > 0 && (fotoBoceto || evidenciasBoceto || hayBosquejoGuardado()) && (
+              {!bosquejoListo && labeledModules.length > 0 && (
                 <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3">
                   <button onClick={() => setBosquejoListo(true)} className="rounded-xl px-4 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white transition-colors">Ver resumen en limpio</button>
-                  <span className="text-xs font-medium text-indigo-700">Aquí están tu foto y tus notas. Se guardan como evidencias cuando agregas el diseño a un proyecto.</span>
+                  <span className="text-xs font-medium text-indigo-700">Tu boceto pasado en limpio, con cada módulo y su letra. La foto y las notas se guardan como evidencias cuando agregas el diseño a un proyecto.</span>
                 </div>
               )}
               <div className={bosquejoListo && labeledModules.length > 0 ? 'hidden' : ''}><Bosquejo key={bosquejoKey} actual={section} onCrear={crearDesdeBosquejo} /></div>

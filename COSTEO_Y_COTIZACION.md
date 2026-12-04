@@ -2,7 +2,7 @@
 
 Cómo calcula Modully lo que nos cuesta cada pieza, módulo y mueble, y cómo arma la cotización para el cliente.
 
-> Última actualización: 2026-12-02 (costos generales en Configuración y costos por proyecto; antes: cubiertero y herrajes que acomodan la modulación). Código: [costos.ts](costos.ts) (cálculo), [Precios.tsx](Precios.tsx) (pestaña Precios), [cotizacion.ts](cotizacion.ts) (documento).
+> Última actualización: 2026-12-04 (descripción elaborada de la cocina en la cotización y puerta de vidrio como herraje `puertaVidrio`; antes, 2026-12-02: costos generales en Configuración y costos por proyecto; antes: cubiertero y herrajes que acomodan la modulación). Código: [costos.ts](costos.ts) (cálculo), [Precios.tsx](Precios.tsx) (pestaña Precios), [cotizacion.ts](cotizacion.ts) (documento).
 
 ## De dónde viene
 
@@ -130,6 +130,7 @@ Para costear, el diseño tiene que estar convertido a módulos: el costo sale de
 ## Cotización
 
 - Cliente y proyecto salen del producto abierto (Proyectos) y se pueden cambiar, igual que el producto, la descripción y la cantidad.
+- **Descripción de la cocina** (`describirCocina` en cotizacion.ts): en varias líneas y editable (cuadro de texto en Precios). Dice forma, largo y alto con el número de bajos y aéreos; estructura, fachada y calibre de bajos y de aéreos (si los aéreos no tienen color propio, el de los bajos); fondos; herrajes que lleva (bisagras, pistones solo con aéreos de apertura horizontal, correderas, gola, zócalo en aluminio, platillero, condimentero, basurera, cubiertero, esquina mágica, puertas de vidrio con marco negro); zócalo y mesón. No refleja los colores puestos a módulos sueltos con Shift + clic. Otros productos mantienen la descripción corta.
 - Detalle para el cliente:
   - **Mueble completo**: un renglón;
   - **Por módulo**: un renglón por módulo. El precio redondeado se reparte entre los módulos según su precio, de a 100, y el último absorbe la diferencia, así los renglones suman exactamente el total.
