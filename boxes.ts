@@ -47,6 +47,7 @@ export interface Cutout {
 export interface AjustePieza { nombre?: string; dx?: number; dy?: number; dz?: number; sx?: number; sy?: number; sz?: number; color?: string; canto?: string; colorCanto?: string }
 
 export interface Box {
+  vidrio?: boolean;   // puerta de vidrio con marco de aluminio negro: no es de melamina, se despieza como herraje
   ajuste?: AjustePieza; // ajustes manuales de esta pieza (los pone la app sobre las cajas generadas)
   id: string;
   name: string;
@@ -801,6 +802,8 @@ export function buildBoxes(input: BuildBoxesInput): Box[] {
       } else if (mod.frontsLayout === 'upper-door2-v') {
         const w = W / 2 - 1;
         fronts.push({ name: 'Puerta izquierda', a0: G2, a1: G2 + w, z0: -tabPuerta, h: H + tabPuerta }, { name: 'Puerta derecha', a0: W / 2 + G2, a1: W / 2 + G2 + w, z0: -tabPuerta, h: H + tabPuerta });
+      } else if (mod.frontsLayout === 'upper-door2-h' && mod.puertasHoriz === 1) {
+        fronts.push({ name: 'Puerta superior', a0: G1, a1: W - G1, z0: -tabPuerta, h: H + tabPuerta }); // una sola puerta horizontal: sube entera
       } else if (mod.frontsLayout === 'upper-door2-h') {
         const h = (H + tabPuerta - G) / 2;
         fronts.push({ name: 'Puerta inferior', a0: G1, a1: W - G1, z0: -tabPuerta, h }, { name: 'Puerta superior', a0: G1, a1: W - G1, z0: -tabPuerta + h + G, h });
@@ -825,6 +828,7 @@ export function buildBoxes(input: BuildBoxesInput): Box[] {
         boxes.push({
           id: `front-${mod.type === 'UPPER' ? 'upper' : 'lower'}-${mod.uniqueId}-${i}`, name: `${f.name} ${mod.label ?? ''}`.trim(), kind: 'front', wall: boxWall, islandId: isl?.id,
           ...pos, z: z + f.z0, sz: f.h, facing: null, moduleId: mod.uniqueId,
+          ...(mod.vidrio && mod.type === 'UPPER' && /^Puerta/.test(f.name) && !/falsa/.test(f.name) ? { vidrio: true } : {}),
         });
       });
     }

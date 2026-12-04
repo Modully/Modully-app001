@@ -47,7 +47,7 @@ import type { CounterExtras, Box as BoxData, AjustePieza } from './boxes';
 import { cajasDeDivisiones, grupoDe, type Division } from './divisiones';
 import { closetDerived } from './boxes';
 import { PuertaCfg, DEFAULT_PUERTA, conTapaluz } from './puertas';
-import type { IslandItem, ColumnItem, ClosetConfig, CajonTipo } from './types';
+import type { IslandItem, ColumnItem, WindowItem, ClosetConfig, CajonTipo } from './types';
 import { DEFAULT_CLOSET, DEFAULT_FIT, DEFAULT_ARM, esEquipoTorre } from './types';
 import type { ClosetFit } from './types';
 import { SECTIONS, SECTION_ORDER, SectionId } from './sections';
@@ -55,7 +55,8 @@ import { buildBoxes, fitRows, boxesToJSON, armUpperOrigin, findCollisions, LOWER
 
 // Constantes de diseño técnico
 const HOOD_GAP = 650;       // Espacio específico para la campana (65cm)
-const HOOD_SHORTEN = 85;    // El mueble sobre campana es 8.5cm más corto (regla validada)
+const VENTANA_SIN_AEREOS = 500; // ventana con el borde inferior a 500 mm o menos sobre el módulo base: no lleva aéreos
+const HOOD_SHORTEN = 85;   // El mueble sobre campana es 8.5cm más corto (regla validada)
 const ANCHOS_CAMPANA = [600, 750, 900]; // la campana se vende en 60, 75 y 90 cm
 /** Ancho válido de la campana: uno de los tres comerciales y nunca menor que la estufa que cubre */
 const anchoCampana = (w: number, estufa: number) => (ANCHOS_CAMPANA.includes(w) && w >= estufa ? w : ANCHOS_CAMPANA.find(a => a >= Math.max(w, estufa)) ?? 900);
@@ -879,6 +880,7 @@ export default function App() {
   // Islas y penínsulas (Módulos especiales): medida general y dos cotas editables desde el punto 0
   const [islands, setIslands] = useState<IslandItem[]>([]);
   const [columns, setColumns] = useState<ColumnItem[]>([]); // columnas o muros atravesados del espacio
+  const [ventanas, setVentanas] = useState<WindowItem[]>([]); // ventanas del espacio: si bajan hasta el mesón no llevan aéreos
   const [closet, setCloset] = useState<ClosetConfig>(DEFAULT_CLOSET); // formulario del closet
   const [fit, setFit] = useState<ClosetFit>(DEFAULT_FIT); // Closet fit: cubo por cuerpos
   const [puerta, setPuerta] = useState<PuertaCfg>(DEFAULT_PUERTA); // sección Puertas: vano, tipo de hoja, marcos dilatados y cabezal
@@ -900,11 +902,11 @@ export default function App() {
   // largo o varias teclas seguidas cuentan como un solo paso.
   const designSnapshot = useMemo(() => ({
     layout, wallA, wallB, wallC, spaceHeight, hasZocalo, zocaloHeight, zocaloDepth,
-    hasCounter, counterThickness, counterOverhang, hasSplash, splashHeight, counterExtras, islands, columns, closet, fit, puerta, lArm, hasLeftClosure, hasRightClosure,
+    hasCounter, counterThickness, counterOverhang, hasSplash, splashHeight, counterExtras, islands, columns, ventanas, closet, fit, puerta, lArm, hasLeftClosure, hasRightClosure,
     hasDilatation, dilatationGap, dilatationDepth, alturaBase, huecoAereo, puente,
     modules, specialModules, appliances, hasIsland, lineType, faceColor, acabados,
   }), [acabados, alturaBase, huecoAereo, puente, puerta, layout, wallA, wallB, wallC, spaceHeight, hasZocalo, zocaloHeight, zocaloDepth,
-    hasCounter, counterThickness, counterOverhang, hasSplash, splashHeight, counterExtras, islands, columns, closet, fit, lArm, hasLeftClosure, hasRightClosure,
+    hasCounter, counterThickness, counterOverhang, hasSplash, splashHeight, counterExtras, islands, columns, ventanas, closet, fit, lArm, hasLeftClosure, hasRightClosure,
     hasDilatation, dilatationGap, dilatationDepth,
     modules, specialModules, appliances, hasIsland, lineType, faceColor]);
   type DesignSnapshot = typeof designSnapshot;
@@ -971,7 +973,7 @@ export default function App() {
     setLayout(snap.layout); setWallA(snap.wallA); setPuerta(snap.puerta ?? DEFAULT_PUERTA); setWallB(snap.wallB); setWallC(snap.wallC);
     setSpaceHeight(snap.spaceHeight); setHasZocalo(snap.hasZocalo); setZocaloHeight(snap.zocaloHeight);
     setZocaloDepth(snap.zocaloDepth); setHasCounter(snap.hasCounter); setCounterThickness(snap.counterThickness);
-    setCounterOverhang(snap.counterOverhang); setHasSplash(snap.hasSplash); setSplashHeight(snap.splashHeight); setCounterExtras(snap.counterExtras); setIslands(snap.islands); setColumns(snap.columns ?? []); setFit({ ...DEFAULT_FIT, ...(snap.fit ?? {}) }); setCloset({ ...DEFAULT_CLOSET, ...(snap.closet ?? {}) }); setLArm(snap.lArm); setHasLeftClosure(snap.hasLeftClosure); setHasRightClosure(snap.hasRightClosure);
+    setCounterOverhang(snap.counterOverhang); setHasSplash(snap.hasSplash); setSplashHeight(snap.splashHeight); setCounterExtras(snap.counterExtras); setIslands(snap.islands); setColumns(snap.columns ?? []); setVentanas(snap.ventanas ?? []); setFit({ ...DEFAULT_FIT, ...(snap.fit ?? {}) }); setCloset({ ...DEFAULT_CLOSET, ...(snap.closet ?? {}) }); setLArm(snap.lArm); setHasLeftClosure(snap.hasLeftClosure); setHasRightClosure(snap.hasRightClosure);
     setHasDilatation(snap.hasDilatation); setDilatationGap(snap.dilatationGap); setDilatationDepth(snap.dilatationDepth); setAlturaBase(snap.alturaBase ?? null); setHuecoAereo(snap.huecoAereo ?? null); setPuente(snap.puente ?? { on: false, alto: 450, fondo: 450 });
     setModules(snap.modules); setSpecialModules(snap.specialModules); setAppliances(prev => [...snap.appliances, ...prev.filter(p => !snap.appliances.some((a: Appliance) => a.type === p.type)).map(p => ({ ...p, active: false }))]);
     setHasIsland(snap.hasIsland); setLineType(snap.lineType); setFaceColor(snap.faceColor); setAcabados(completarAcabados(snap.acabados));
@@ -986,7 +988,7 @@ export default function App() {
     const first = initialDesign.current!;
     return {
       ...first, ...c.defaults, puerta: { ...DEFAULT_PUERTA },
-      modules: [], islands: [], columns: [], closet: { ...DEFAULT_CLOSET }, fit: id === 'bano' ? { ...DEFAULT_FIT, depth: 480, lowerBodies: 1, upperBodies: 0, altoMueble: 600, flotado: { on: true, alto: 250 }, mueble: { x0: 700, ancho: 1000 }, sobreMueble: 3, cubes: { B: false, C: false } } : id === 'tv' ? {
+      modules: [], islands: [], columns: [], ventanas: [], closet: { ...DEFAULT_CLOSET }, fit: id === 'bano' ? { ...DEFAULT_FIT, depth: 480, lowerBodies: 1, upperBodies: 0, altoMueble: 600, flotado: { on: true, alto: 250 }, mueble: { x0: 700, ancho: 1000 }, sobreMueble: 3, cubes: { B: false, C: false } } : id === 'tv' ? {
         // centro de entretenimiento: torre, centro (puente arriba, espacio libre del televisor y mueble bajo) y torre; los cubos se mueven y se convierten como en el Closet fit
         ...DEFAULT_FIT, depth: 450, lowerBodies: 3, upperBodies: 0, lowerW: [500, 1400, 500],
         // de abajo hacia arriba: mueble bajo de 450, torres de 1450 y puente de 350 sobre el espacio del televisor (1100); arriba queda espacio libre hasta el techo
@@ -1654,7 +1656,14 @@ export default function App() {
         });
 
         // Módulo Obligatorio: MUEBLE SUPERIOR SOBRE POCETA (mismas dimensiones); con el boceto, los aéreos salen de lo dibujado
-        if (!(cortesAltos && currentWall === 'A')) {
+        // ventana sobre la poceta (muy común): ahí tampoco va el aéreo
+        const sx0 = sink.space ? sink.distance - (sink.space - sink.width) / 2 : sink.distance;
+        const baseTopP = (hasZocalo ? zocaloHeight : 0) + currentBaseModuleHeight;
+        const ventanaSobrePoceta = ventanas.some(v => {
+          const a0 = currentWall === 'A' ? 0 : CORNER_BLIND_OFFSET;
+          return v.wall === currentWall && v.sill - baseTopP <= VENTANA_SIN_AEREOS && v.distance - a0 < sx0 + sinkModuleWidth && v.distance - a0 + v.width > sx0;
+        });
+        if (!(cortesAltos && currentWall === 'A') && !ventanaSobrePoceta) {
         const upperTemplate = MODULE_TEMPLATES.find(t => t.type === 'UPPER' && t.width === 600) || MODULE_TEMPLATES.find(t => t.type === 'UPPER')!;
         newModules.push({
           ...upperTemplate,
@@ -1701,6 +1710,15 @@ export default function App() {
         return ce > cs ? [{ distance: cs, width: ce - cs }] : [];
       });
 
+      // Ventanas de este muro: si su borde inferior queda a 500 mm o menos sobre la cara de arriba del módulo base, ahí no van aéreos
+      const baseTop = (hasZocalo ? zocaloHeight : 0) + currentBaseModuleHeight;
+      const ventanaObstacles = ventanas.filter(v => v.wall === currentWall && v.sill - baseTop <= VENTANA_SIN_AEREOS).flatMap(v => {
+        const armStart = currentWall === 'A' ? 0 : CORNER_BLIND_OFFSET;
+        const vs = Math.max(0, v.distance - armStart);
+        const ve = Math.min(targetWidth, v.distance + v.width - armStart);
+        return ve > vs ? [{ distance: vs, width: ve - vs }] : [];
+      });
+
       const fillTier = (tier: 'upper' | 'lower') => {
         const specialModulesActiveForWall = specialModulesActive.filter(m => m.wall === currentWall);
         const tierObstacles = tier === 'lower'
@@ -1724,6 +1742,7 @@ export default function App() {
               ...(fridge ? [{ distance: overFridgeX, width: overFridgeWidth }] : []),
               ...(hood ? [hoodLibre ? { distance: Math.max(0, hood.distance + hood.width / 2 - LIBRE_CAMPANA / 2), width: LIBRE_CAMPANA } : { distance: hood.distance, width: hood.width }] : []),
               ...columnObstacles,
+              ...ventanaObstacles,
               // el aéreo sobre la poceta ("Mueble Superior Poceta") ya se crea aparte: su espacio es obstáculo para no duplicarlo (el platillero se asigna a ese mismo aéreo)
               ...(sink && !(cortesAltos && currentWall === 'A') ? [{ distance: sink.space ? sink.distance - (sink.space - sink.width) / 2 : sink.distance, width: sink.space ?? Math.max(600, sink.width) }] : []),
               ...currentAppliances.filter(a => a.active && a.wall === currentWall && (a.type === 'pantry')),
@@ -2228,7 +2247,7 @@ export default function App() {
     setModules([...newModules, ...specialModulesActive]);
     setCounterExtras({}); // al optimizar se recalcula todo: los ajustes manuales del mesón (cascadas, salpicaderos laterales) se reinician
     return undefined;
-  }, [wallA, wallB, wallC, layout, lArm, activeIslands, columns, cfg, currentBaseModuleHeight, currentUpperModuleHeight, spaceHeight, modules, activeWall, hasDilatation, dilatationGap, hasLeftClosure, hasRightClosure, acabados.herrajes, condLado]);
+  }, [wallA, wallB, wallC, layout, lArm, activeIslands, columns, ventanas, cfg, currentBaseModuleHeight, currentUpperModuleHeight, spaceHeight, modules, activeWall, hasDilatation, dilatationGap, hasLeftClosure, hasRightClosure, acabados.herrajes, condLado]);
 
   // Antes de optimizar se revisa que las islas y penínsulas no choquen entre sí ni con los muros de la cocina:
   // si hay choques, la optimización no se hace y se dice cuáles son
@@ -5769,7 +5788,7 @@ export default function App() {
                       <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Así queda</div>
                       <div className="rounded-2xl bg-slate-50 border border-slate-100 p-2">
                         <MiniEspacio wallA={wallA} wallB={wallB} wallC={wallC} armB={armB} armC={armC} izq={hasLeftClosure} der={hasRightClosure}
-                        appliances={appliances} modules={modules} columns={columns} islands={activeIslands} puntos={puntosAdecuacion(appliances, modules, wallA)} />
+                        appliances={appliances} modules={modules} columns={columns} ventanas={ventanas} islands={activeIslands} puntos={puntosAdecuacion(appliances, modules, wallA)} />
                       </div>
                     </div>
                   )}
@@ -6070,6 +6089,47 @@ export default function App() {
                         </div>
                       </div>
                     ))}
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl">
+                      <div>
+                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Ventanas</label>
+                        <p className="text-[9px] font-bold text-slate-500 mt-1">Medidas desde el punto cero del muro y desde el piso. Si el borde de abajo queda a 50 cm o menos sobre el módulo base, ahí no van aéreos</p>
+                      </div>
+                      <button
+                        onClick={() => setVentanas(prev => [...prev, { id: Math.random().toString(36).substr(2, 6), wall: 'A', distance: 0, width: 1000, height: 1000, sill: (hasZocalo ? zocaloHeight : 0) + currentBaseModuleHeight + 150 }])}
+                        className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase tracking-wide shrink-0"
+                      >+ Agregar</button>
+                    </div>
+                    {ventanas.map((v, idx) => {
+                      const baseTop = (hasZocalo ? zocaloHeight : 0) + currentBaseModuleHeight;
+                      const sinAereos = v.sill - baseTop <= VENTANA_SIN_AEREOS;
+                      return (
+                      <div key={v.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[10px] font-black text-slate-700 uppercase">Ventana {idx + 1}</p>
+                          <div className="flex items-center gap-2">
+                            <select value={v.wall} onChange={(e) => setVentanas(prev => prev.map(x => (x.id === v.id ? { ...x, wall: e.target.value as 'A' | 'B' | 'C' } : x)))} className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] font-black text-slate-700 outline-none">
+                              <option value="A">Muro A</option>
+                              {(layout === 'U_SHAPE' || (layout === 'L_SHAPE' && lArm === 'left')) && <option value="B">Muro B</option>}
+                              {(layout === 'U_SHAPE' || (layout === 'L_SHAPE' && lArm === 'right')) && <option value="C">Muro C</option>}
+                            </select>
+                            <button onClick={() => setVentanas(prev => prev.filter(x => x.id !== v.id))} className="p-1 rounded-lg bg-white text-slate-400 hover:text-red-500" title="Eliminar"><X size={14} /></button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2">
+                          {([['distance', 'Desde el cero'], ['width', 'Ancho'], ['height', 'Alto'], ['sill', 'Desde el piso']] as const).map(([key, label]) => (
+                            <div key={key} className="space-y-1">
+                              <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest px-1">{label} (mm)</label>
+                              <DeferredNumber value={v[key]} onCommit={n => setVentanas(prev => prev.map(x => (x.id === v.id ? { ...x, [key]: Math.max(key === 'distance' || key === 'sill' ? 0 : 100, Math.round(n)) } : x)))} className="w-full bg-white border border-slate-200 rounded-xl p-2 text-xs font-black text-slate-800 outline-none focus:border-indigo-500" />
+                            </div>
+                          ))}
+                        </div>
+                        <p className={`text-[9px] font-bold px-1 ${sinAereos ? 'text-amber-600' : 'text-slate-400'}`}>{sinAereos ? `Queda a ${Math.max(0, Math.round(v.sill - baseTop))} mm sobre el módulo base: sin aéreos en este tramo` : `Queda a ${Math.round(v.sill - baseTop)} mm sobre el módulo base: no cambia los aéreos`}</p>
+                      </div>
+                      );
+                    })}
                   </div>
 
                   {cfg.accessories.length > 0 && <>
@@ -6429,6 +6489,7 @@ export default function App() {
                   floorLength={floorLength} 
                   modules={modulesWithCoords3D}
                   boxes={boxes}
+                  ventanas={ventanas}
                   appliances={appliances}
                   hasIsland={hasIsland} 
                   island={island} 
@@ -6474,6 +6535,8 @@ export default function App() {
                   counterExtras={counterExtras}
                   onSetModuleVistos={setModuleVistos}
                   onSetModuleFronts={setModuleFronts}
+                  onPatchModule={(id, patch) => setModules(prev => prev.map(m => (m.uniqueId === id ? { ...m, ...patch } : m)))}
+                  permiteVidrio={lineType !== 'Básica'}
                   onSplitHorizontal={splitModuleHorizontal}
                   onSplitDepth={splitModuleDepthwise}
                   onExtendFace={extendModuleFace}

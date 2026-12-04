@@ -19,7 +19,7 @@ import { esBlanco } from './colores';
 
 export interface PrecioLamina { id: string; nombre: string; cal: number; largo: number; ancho: number; precio: number }
 export interface PrecioCanto { id: string; tipo: 'Blanco' | 'Color'; rigido: boolean; precioMetro: number }
-export type ClaveHerraje = 'bisagra' | 'corredera' | 'manija' | 'piston' | 'soporte' | 'tubo' | 'gola' | 'correderaOculta' | 'zocaloAl' | 'pata' | 'platillero' | 'condimentero' | 'basurera' | 'esquinaMagica';
+export type ClaveHerraje = 'bisagra' | 'corredera' | 'manija' | 'piston' | 'soporte' | 'tubo' | 'gola' | 'correderaOculta' | 'zocaloAl' | 'pata' | 'platillero' | 'condimentero' | 'basurera' | 'esquinaMagica' | 'puertaVidrio';
 export interface TablaCostos {
   laminas: PrecioLamina[];
   cantos: PrecioCanto[];
@@ -48,6 +48,7 @@ export const NOMBRES_HERRAJE: Record<ClaveHerraje, { nombre: string; unidad: str
   condimentero: { nombre: 'Condimentero', unidad: 'unidad' },
   basurera: { nombre: 'Basurera', unidad: 'unidad' },
   esquinaMagica: { nombre: 'Esquina mágica', unidad: 'unidad' },
+  puertaVidrio: { nombre: 'Puerta de vidrio con marco de aluminio negro', unidad: 'unidad' },
 };
 
 /** Los precios del Excel del carpintero; lo que el Excel no traía queda en 0 y la app avisa que falta */
@@ -66,7 +67,7 @@ export const COSTOS_INICIALES: TablaCostos = {
     { id: 'c3', tipo: 'Blanco', rigido: true, precioMetro: 0 },
     { id: 'c4', tipo: 'Color', rigido: true, precioMetro: 0 },
   ],
-  herrajes: { bisagra: 3500, corredera: 30000, manija: 2500, piston: 4000, soporte: 100, tubo: 0, gola: 0, correderaOculta: 0, zocaloAl: 0, pata: 0, platillero: 0, condimentero: 0, basurera: 0, esquinaMagica: 0 },
+  herrajes: { bisagra: 3500, corredera: 30000, manija: 2500, piston: 4000, soporte: 100, tubo: 0, gola: 0, correderaOculta: 0, zocaloAl: 0, pata: 0, platillero: 0, condimentero: 0, basurera: 0, esquinaMagica: 0, puertaVidrio: 0 },
   mesonMl: 370000,
   corteLamina: 0,
   fabricacion: { MA: 0, MB: 0, alto: 0, otro: 0 },
@@ -148,13 +149,14 @@ export interface ModuloCosteo { uniqueId: string; label?: string; type: string; 
 
 /** Herrajes de un grupo de cajas (un módulo o el resto): se cuentan por las piezas reales */
 function herrajesDe(cajas: Box[], lista: ListaPiezas, esAereo: boolean, ctx: ContextoPiezas): Record<ClaveHerraje, number> {
-  const h: Record<ClaveHerraje, number> = { bisagra: 0, corredera: 0, manija: 0, piston: 0, soporte: 0, tubo: 0, gola: 0, correderaOculta: 0, zocaloAl: 0, pata: 0, platillero: 0, condimentero: 0, basurera: 0, esquinaMagica: 0 };
+  const h: Record<ClaveHerraje, number> = { bisagra: 0, corredera: 0, manija: 0, piston: 0, soporte: 0, tubo: 0, gola: 0, correderaOculta: 0, zocaloAl: 0, pata: 0, platillero: 0, condimentero: 0, basurera: 0, esquinaMagica: 0, puertaVidrio: 0 };
   const alras = esAereo && ctx.acabados?.aereoAbre === 'alras'; // sin pestaña, la puerta del aéreo abre con tirador
   const conGola = cajas.some(b => /^gola/i.test(b.name));
   cajas.filter(b => b.kind === 'front').forEach(b => {
     const n = norm(b.name);
     if (/^frente/.test(n)) { if (ctx.corredera === 'oculta') h.correderaOculta += 1; else h.corredera += 1; if (!conGola) h.manija += 1; return; }
     if (!/^puerta/.test(n) || /falsa/.test(n)) return;
+    if (b.vidrio) h.puertaVidrio += 1; // puerta de vidrio: va como herraje (largo x ancho) y lleva sus bisagras
     const alto = b.sz;
     if (esAereo && /superior|inferior/.test(n)) { h.bisagra += 2; h.piston += 1; } // abatible: dos bisagras y un pistón
     else h.bisagra += alto <= 900 ? 2 : alto <= 1600 ? 3 : 4;

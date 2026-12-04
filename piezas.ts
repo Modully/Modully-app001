@@ -198,6 +198,12 @@ export function listaDePiezas(boxes: Box[], ctx: ContextoPiezas): ListaPiezas {
     }
     // de los rellenos solo se cortan los vistos y las dilatadas de tablero (el hueco de dilatación contra el muro no es una pieza)
     if (b.kind === 'filler' && Math.min(b.sx, b.sy, b.sz) > 36) { omitidas++; return; }
+    // puerta de vidrio (aluminio negro, bronce): no es melamina; se despieza como un herraje con su largo x ancho
+    if (b.vidrio && b.kind === 'front') {
+      const lar = Math.round(b.sz), an = Math.round(Math.max(b.sx, b.sy)), nombre = 'Puerta vidrio bronce, marco aluminio negro', medida = `${lar} x ${an} mm`, k = `${nombre}|${medida}`;
+      const h = herr.get(k); if (h) h.cant++; else herr.set(k, { nombre, cant: 1, medida });
+      return;
+    }
     if (HERRAJE.test(n)) {
       const nombre = limpiar(b.name), medida = `${Math.round(Math.max(b.sx, b.sy, b.sz))} mm`;
       const k = `${nombre}|${medida}`;

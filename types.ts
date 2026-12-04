@@ -49,6 +49,8 @@ export interface KitchenModule extends ModuleTemplate {
   depthOffset?: number; // distancia (mm) del muro a la cara trasera del módulo: módulos partidos en frente y fondo
   // Convertir a módulos: el cubo pasa a ser un módulo con sus puertas o frentes de cajón (reglas del generador de Fusion)
   detailed?: boolean;
+  vidrio?: boolean;          // aéreo (gama media y alta): puertas de vidrio bronce con marco de aluminio negro en lugar de melamina
+  puertasHoriz?: 1 | 2;      // aéreo con puertas horizontales: una (sube entera) o dos (una sobre otra); por defecto dos
   frontsLayout?: 'open' | 'door1' | 'door2' | 'drawers' | 'upper-door1' | 'upper-door2-v' | 'upper-door2-h' | 'hood' | 'hood-h' | 'oven' | 'corner-l';
   // Mueble de horno (módulo bajo con el hueco del horno): estándar (600) o con condimentero al lado, a la izquierda o a la derecha del horno
   muebleHorno?: 'std' | 'cond-izq' | 'cond-der' | 'corto-izq' | 'corto-der' | 'corto-cajon' | 'corto-cubiertero'; // corto-izq/der: horno corto con dos cajones y condimentero; corto-cajon: cajón abajo, hueco del horno corto de 460 y frente decorativo arriba
@@ -90,6 +92,16 @@ export interface ColumnItem {
   distance: number;  // mm desde la esquina interior (punto 0 del muro) hasta el inicio de la columna, a lo largo del muro
   width: number;     // mm a lo largo del muro
   depth: number;     // mm hacia adentro del cuarto
+}
+
+/** Ventana en un muro (A, B o C). Mide ancho x alto; se ubica desde el punto cero del muro y desde el piso */
+export interface WindowItem {
+  id: string;
+  wall: 'A' | 'B' | 'C';
+  distance: number;  // mm desde el punto cero del muro hasta el borde de la ventana, a lo largo del muro
+  width: number;     // mm a lo largo del muro
+  height: number;    // mm de alto de la ventana
+  sill: number;      // mm desde el piso hasta el borde inferior de la ventana
 }
 
 /** Closet: base y zócalo. Los lados (muro o costado) se deducen del Espacio */

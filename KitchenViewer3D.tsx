@@ -10,7 +10,7 @@ RectAreaLightUniformsLib.init();
 import { IslandItem, KitchenModule, Appliance, ApplianceType, LayoutType, WallName, esEquipoTorre, CajonTipo } from './types';
 import type { CounterEdge, CounterExtras, closetDerived } from './boxes';
 import { closetSectionOf, closetCajoneroIndex, closetTorreIndex, fitRows, fitCells, fitInsets, fitBodyParts, doorOpening } from './boxes';
-import type { ClosetConfig, ClosetFit, FitBodyCfg } from './types';
+import type { ClosetConfig, ClosetFit, FitBodyCfg, WindowItem } from './types';
 import type { PuertaCfg } from './puertas';
 import { Box, findModuleBox, boxesBounds, applianceCenter, counterTopZ, CORNER_BLIND_OFFSET, WALL_THICKNESS, MAX_MODULE_WIDTH, HOOD_CUT } from './boxes';
 import { COLORS } from './constants';
@@ -999,6 +999,7 @@ interface Module3DProps {
   onContext?: (id: string) => void;
   onCloseContext?: () => void;
   onChooseFronts?: (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open', cajonTipo?: CajonTipo) => void;
+  onPatchModule?: (id: string, patch: Partial<KitchenModule>) => void; permiteVidrio?: boolean;
   onApplyMeasures?: (id: string, m: { width: number; depth: number; height: number }) => void;
   onSetTop?: (id: string, height: number, topGap: number) => void;
   tono?: string; // color parecido al elegido para este módulo (cubo sin convertir)
@@ -1013,7 +1014,7 @@ interface Module3DProps {
   source?: KitchenModule; // módulo completo (la copia `module` puede venir con el cuerpo acortado por los vistos)
 }
 
-const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0, 0], onDelete, onSplit, onEditDimension, onDragPosition, onResizeEdge, controlsRef, hideLeftArrow, hideRightArrow, viewMode, selected, marked, lShape, pocket, costado = 'right', editing, onSelect, onOpenEditor, onCloseEditor, contextOpen, onContext, onCloseContext, onChooseFronts, onApplyMeasures, onSetTop, tono, onIsolate, inerte, onSetVistos, onSplitHorizontal, onSplitDepth, faces, onExtendFace, hoverRef, resolveReference, showLabel = true, source }) => {
+const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0, 0], onDelete, onSplit, onEditDimension, onDragPosition, onResizeEdge, controlsRef, hideLeftArrow, hideRightArrow, viewMode, selected, marked, lShape, pocket, costado = 'right', editing, onSelect, onOpenEditor, onCloseEditor, contextOpen, onContext, onCloseContext, onChooseFronts, onPatchModule, permiteVidrio, onApplyMeasures, onSetTop, tono, onIsolate, inerte, onSetVistos, onSplitHorizontal, onSplitDepth, faces, onExtendFace, hoverRef, resolveReference, showLabel = true, source }) => {
   const dragCtx = useDragOffset(); // el formulario del clic derecho se puede arrastrar
   const dobleClic = useRef<ReturnType<typeof setTimeout> | null>(null); // el formulario del doble clic espera 0,15 s: si llega un tercer clic es el aislamiento
   const isPlan = viewMode === 'plan';
@@ -1443,7 +1444,7 @@ const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0,
         <Html position={[0, module.height / 2000 + 0.01, 0]} center occlude={false} style={{ pointerEvents: 'none', zIndex: 600 }}>
           <div data-overlay data-module-editor {...dragCtx.handle} className="relative z-[500] pointer-events-auto w-52 p-3 space-y-2 rounded-xl bg-white border border-slate-300 shadow-xl" style={{ ...dragCtx.handle.style, ...dragCtx.style }} onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
             <div className="text-[10px] font-black uppercase tracking-wide text-slate-500 truncate">{module.label ? `${module.label} · ` : ''}{Math.round(module.width)} mm</div>
-            <MenuFrentes module={module} onChoose={(k, t) => onChooseFronts(module.uniqueId, k, t)} onClose={onCloseContext} />
+            <MenuFrentes module={module} onChoose={(k, t) => onChooseFronts(module.uniqueId, k, t)} onClose={onCloseContext} onPatch={onPatchModule} permiteVidrio={permiteVidrio} />
           </div>
         </Html>
       )}
@@ -1451,7 +1452,7 @@ const Module3D: React.FC<Module3DProps> = ({ module, position, rotation = [0, 0,
       {/* Doble clic: editor de largo, ancho (fondo) y alto */}
       {editing && onApplyMeasures && onCloseEditor && (
         <Html position={[0, module.height / 2000 + 0.01, 0]} center occlude={false} style={{ pointerEvents: 'none', zIndex: 600 }}>
-          <ModuleEditor module={source ?? module} onApply={(m) => { onApplyMeasures(module.uniqueId, { width: m.width, depth: m.depth, height: m.height }); onSetVistos?.(module.uniqueId, m.sides); }} onClose={onCloseEditor} onChooseFronts={onChooseFronts} />
+          <ModuleEditor module={source ?? module} onApply={(m) => { onApplyMeasures(module.uniqueId, { width: m.width, depth: m.depth, height: m.height }); onSetVistos?.(module.uniqueId, m.sides); }} onClose={onCloseEditor} onChooseFronts={onChooseFronts} onPatch={onPatchModule} permiteVidrio={permiteVidrio} />
         </Html>
       )}
 
@@ -2304,7 +2305,7 @@ export function aperturasDeFrentes(boxes: Box[], centro: (b: Box) => [number, nu
     };
 
     // puertas una sobre otra: giran juntas sobre el borde de arriba del conjunto (bisagra arriba) y se abren hacia arriba
-    if (apiladas.length > 1) {
+    if (apiladas.length >= 1) {
       const zTop = Math.max(...apiladas.map(f => f.z + f.sz)) / 1000, zBot = Math.min(...apiladas.map(f => f.z)) / 1000;
       const t = grosor(apiladas[0]);
       const c0 = new THREE.Vector3(...centro(apiladas[0]));
@@ -3206,8 +3207,35 @@ const ElegirCajonero: React.FC<{ actual?: CajonTipo; onElegir: (t: CajonTipo) =>
     <button className="w-full py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black" onClick={onAtras}>Volver</button>
   </div>
 );
+/** Opciones de las puertas de un aéreo: una o dos puertas horizontales y, en gama media y alta, puertas de vidrio con marco de aluminio negro */
+const OpcionesPuertasAereo: React.FC<{ module: KitchenModule; onPatch?: (id: string, patch: Partial<KitchenModule>) => void; permiteVidrio?: boolean }> = ({ module, onPatch, permiteVidrio }) => {
+  if (!onPatch || module.type !== 'UPPER' || !module.detailed || module.frontsLayout === 'open') return null;
+  const horizontal = module.frontsLayout === 'upper-door2-h';
+  const una = module.puertasHoriz === 1;
+  const btn = (on: boolean) => `py-1 rounded-lg text-[11px] font-black border-2 ${on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-400'}`;
+  if (!horizontal && !permiteVidrio) return null;
+  return (
+    <div className="space-y-1">
+      {horizontal && (
+        <>
+          <div className="text-[11px] font-black text-slate-800">¿Una o dos puertas?</div>
+          <div className="grid grid-cols-2 gap-1">
+            <button className={btn(una)} onClick={() => onPatch(module.uniqueId, { puertasHoriz: 1 })}>Una</button>
+            <button className={btn(!una)} onClick={() => onPatch(module.uniqueId, { puertasHoriz: 2 })}>Dos</button>
+          </div>
+        </>
+      )}
+      {permiteVidrio && (
+        <label className="flex items-start gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+          <input type="checkbox" className="mt-0.5" checked={!!module.vidrio} onChange={e => onPatch(module.uniqueId, { vidrio: e.target.checked })} />
+          <span>¿Puertas en vidrio? <span className="font-semibold text-slate-500">Marco de aluminio negro y vidrio bronce</span></span>
+        </label>
+      )}
+    </div>
+  );
+};
 /** Menú del clic derecho en un módulo: qué lleva el frente (con la pregunta del tipo de cajonero al elegir cajones) */
-const MenuFrentes: React.FC<{ module: KitchenModule; onChoose: (kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open', cajonTipo?: CajonTipo) => void; onClose: () => void }> = ({ module, onChoose, onClose }) => {
+const MenuFrentes: React.FC<{ module: KitchenModule; onChoose: (kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open', cajonTipo?: CajonTipo) => void; onClose: () => void; onPatch?: (id: string, patch: Partial<KitchenModule>) => void; permiteVidrio?: boolean }> = ({ module, onChoose, onClose, onPatch, permiteVidrio }) => {
   const [elegirCajon, setElegirCajon] = useState(false);
   const horizontal = module.frontsLayout === 'upper-door2-h' || module.frontsLayout === 'hood-h';
   const current = !module.detailed ? null : module.frontsLayout === 'open' ? 'open' : module.type === 'UPPER' ? (horizontal ? 'horizontal' : 'vertical') : (module.frontsLayout === 'drawers' ? 'drawers' : 'doors');
@@ -3220,6 +3248,7 @@ const MenuFrentes: React.FC<{ module: KitchenModule; onChoose: (kind: 'doors' | 
           <button key={k} onClick={() => { if (k === 'drawers') { setElegirCajon(true); return; } onChoose(k); onClose(); }} className={`py-2 rounded-lg text-[11px] font-black border-2 transition-colors ${current === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-400'}`}>{label}</button>
         ))}
       </div>
+      <OpcionesPuertasAereo module={module} onPatch={onPatch} permiteVidrio={permiteVidrio} />
       <button className="w-full py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black" onClick={onClose}>Cerrar</button>
     </>
   );
@@ -3231,7 +3260,8 @@ const ModuleEditor: React.FC<{
   onApply: (m: { width: number; depth: number; height: number; sides: SideConfig }) => void;
   onClose: () => void;
   onChooseFronts?: (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open', cajonTipo?: CajonTipo) => void;
-}> = ({ module, onApply, onClose, onChooseFronts }) => {
+  onPatch?: (id: string, patch: Partial<KitchenModule>) => void; permiteVidrio?: boolean;
+}> = ({ module, onApply, onClose, onChooseFronts, onPatch, permiteVidrio }) => {
   const [elegirCajon, setElegirCajon] = useState(false); // al pulsar Cajones se pregunta el tipo de cajonero
   const drag = useDragOffset();
   const [visto, setVisto] = useState({ left: !!module.vistoLeft, right: !!module.vistoRight, thickness: module.vistoThickness ?? 15 });
@@ -3295,6 +3325,7 @@ const ModuleEditor: React.FC<{
                 <button key={k} onClick={() => { if (k === 'drawers') { setElegirCajon(true); return; } onChooseFronts(module.uniqueId, k); }} className={`py-1 rounded-lg text-[11px] font-black border-2 ${current === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-400'}`}>{label}</button>
               ))}
             </div>
+            <OpcionesPuertasAereo module={module} onPatch={onPatch} permiteVidrio={permiteVidrio} />
           </div>
         );
       })()}
@@ -3547,6 +3578,7 @@ interface KitchenViewer3DProps {
   floorLength: number;
   modules: KitchenModule[];
   boxes: Box[]; // lista única de cajas: fuente de verdad de la geometría
+  ventanas?: WindowItem[]; // ventanas del espacio: vidrio sobre la cara interior del muro
   appliances: Appliance[];
   puntos?: PuntoAdecuacion[]; // puntos de adecuación (agua, desagüe, energía, gas) en el muro
   hasIsland: boolean;
@@ -3574,6 +3606,8 @@ interface KitchenViewer3DProps {
   counterExtras?: Record<string, CounterExtras>;
   onSetModuleVistos?: (id: string, v: SideConfig) => void;
   onSetModuleFronts?: (id: string, kind: 'doors' | 'drawers' | 'vertical' | 'horizontal' | 'open', cajonTipo?: CajonTipo) => void;
+  onPatchModule?: (id: string, patch: Partial<KitchenModule>) => void; // cambios sueltos del módulo (una o dos puertas, vidrio)
+  permiteVidrio?: boolean; // gama media o alta: puertas de vidrio con marco de aluminio negro
   onSplitHorizontal?: (id: string) => void;
   onSplitDepth?: (id: string) => void;
   onExtendFace?: (id: string, face: FaceKey) => void;
@@ -3602,8 +3636,8 @@ interface KitchenViewer3DProps {
 
 export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
   wallThickMm, puertaApi, colores, verCorte,
-  layout, lArm, wallA, wallB, wallC, spaceHeight, floorWidth, floorLength, modules: modulesIn, boxes: boxesIn, appliances, puntos = [], onAbrirIsla, hasIsland, island, islands = [], onEditIsland, onEditWall, closetForm, fitApi, onDeleteIsland, viewMode, hasZocalo, zocaloHeight = 100,
-  hasLeftClosure, hasRightClosure, counterExtras, onMergeModules, onDeleteModule, onSplitModule, onEditModuleDimension, onEditModuleMeasure, onSetModuleTopEdge, onSetModuleVistos, onSetModuleFronts, onSplitHorizontal, onSplitDepth, onExtendFace, onJoinCorner, onSetCornerFronts, onSplitCorner, onEditCornerArm, counterSettings, onEditCounter, onDragModule, onResizeEdge, onMoveAppliance, visibility, collisions = [], measureMode = false, aperturaModo = 'off', onGuardarModulo, onAjustarPieza, infoPieza, divisiones, onDivision, laminaPiezas = { largo: 2400, ancho: 1800 }, onResizeJunction
+  layout, lArm, wallA, wallB, wallC, spaceHeight, floorWidth, floorLength, modules: modulesIn, boxes: boxesIn, ventanas = [], appliances, puntos = [], onAbrirIsla, hasIsland, island, islands = [], onEditIsland, onEditWall, closetForm, fitApi, onDeleteIsland, viewMode, hasZocalo, zocaloHeight = 100,
+  hasLeftClosure, hasRightClosure, counterExtras, onMergeModules, onDeleteModule, onSplitModule, onEditModuleDimension, onEditModuleMeasure, onSetModuleTopEdge, onSetModuleVistos, onSetModuleFronts, onPatchModule, permiteVidrio, onSplitHorizontal, onSplitDepth, onExtendFace, onJoinCorner, onSetCornerFronts, onSplitCorner, onEditCornerArm, counterSettings, onEditCounter, onDragModule, onResizeEdge, onMoveAppliance, visibility, collisions = [], measureMode = false, aperturaModo = 'off', onGuardarModulo, onAjustarPieza, infoPieza, divisiones, onDivision, laminaPiezas = { largo: 2400, ancho: 1800 }, onResizeJunction
 }) => {
   const controlsRef = useRef<any>(null);
   // botones Isla y Muros de la barra de vistas: ocultan las islas (con su mesón, campana y piezas) y los muros
@@ -4183,6 +4217,22 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
             {viewMode !== 'frontal' && <Edges color={viewMode === 'plan' ? '#1e293b' : '#94a3b8'} linewidth={viewMode === 'plan' ? 2 : 1} />}
           </mesh>
         ))}
+
+        {/* Ventanas: vidrio delgado pegado a la cara interior del muro, con su marco */}
+        {verMuros && ventanas.filter(v => v.wall === 'A' || (v.wall === 'B' ? (layout === 'U_SHAPE' || (layout === 'L_SHAPE' && lArm !== 'right')) : (layout === 'U_SHAPE' || (layout === 'L_SHAPE' && lArm === 'right')))).map(v => {
+          const e = 12, largo = v.wall === 'A' ? wallA : v.wall === 'B' ? wallB : wallC;
+          const w = Math.max(0, Math.min(v.width, largo - v.distance));
+          if (w <= 0) return null;
+          const pos = v.wall === 'A' ? { x: v.distance, y: 0, sx: w, sy: e } : v.wall === 'B' ? { x: 0, y: v.distance, sx: e, sy: w } : { x: wallA - e, y: v.distance, sx: e, sy: w };
+          const caja = { ...pos, z: v.sill, sz: v.height } as Box;
+          return (
+            <mesh key={`ventana-${v.id}`} position={boxCenter(caja)} raycast={() => null}>
+              <boxGeometry args={[pos.sx / 1000, v.height / 1000, pos.sy / 1000]} />
+              <meshStandardMaterial color="#93c5fd" opacity={0.45} transparent depthWrite={false} />
+              <Edges color="#1e3a8a" linewidth={2} />
+            </mesh>
+          );
+        })}
 
         {/* Piezas de los módulos convertidos: laterales, base, techo, puentes, amarres, espaldar y entrepaños */}
         {vBoxes.filter(b => b.kind === 'panel' && !(b.name === 'Cubo closet fit' && (fitApi?.fit.altoMueble ?? 0) > 0) && !(viewMode === 'frontal' && (b.name.startsWith('Cajón ') || b.name.startsWith('Puente') || b.name === 'Zócalo travesaño fit' || b.id === 'fit-zoc-lb')) && !((vis.shelves === false && (closetSectionOf(b.name) === 'entrepanos' || closetSectionOf(b.name) === 'torre')) || (vis.cajonero === false && closetSectionOf(b.name) === 'cajonero') || (vis.costado === false && closetSectionOf(b.name) === 'costado')) && (isClosetDoor(b.name) ? vis.doors !== false : (b.id.startsWith('panel-upper-') ? vis.upper : vis.lower))).map(b => {
@@ -4978,9 +5028,9 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
             {...(modoAbrir && ap ? { onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); alternarApertura(ap); }, onPointerOver: () => { document.body.style.cursor = 'pointer'; }, onPointerOut: () => { document.body.style.cursor = 'auto'; } } : {})}
             {...piezaProps(b)}>
             <boxGeometry args={[b.sx / 1000, b.sz / 1000, b.sy / 1000]} />
-            <MatVeta hex={ajusteHex(b) ?? ((/tall-pantry/.test(b.moduleId ?? '') ? colores?.fachadaAL ?? colores?.fachada : /tall-oven/.test(b.moduleId ?? '') ? colores?.fachadaTH ?? colores?.fachada : b.moduleId && colores?.puentes?.includes(b.moduleId) ? colores.fachadaPU ?? colores.fachadaMA ?? colores.fachada : b.id.startsWith('front-upper-') ? colores?.fachadaMA ?? colores?.fachada : colores?.fachada) ?? (b.id.startsWith('front-upper-') ? '#d6b48a' : '#c19a6b'))} roughness={0.55} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
+            {b.vidrio ? <meshPhysicalMaterial color="#9a7448" transparent opacity={0.5} roughness={0.08} metalness={0.15} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} /> : <MatVeta hex={ajusteHex(b) ?? ((/tall-pantry/.test(b.moduleId ?? '') ? colores?.fachadaAL ?? colores?.fachada : /tall-oven/.test(b.moduleId ?? '') ? colores?.fachadaTH ?? colores?.fachada : b.moduleId && colores?.puentes?.includes(b.moduleId) ? colores.fachadaPU ?? colores.fachadaMA ?? colores.fachada : b.id.startsWith('front-upper-') ? colores?.fachadaMA ?? colores?.fachada : colores?.fachada) ?? (b.id.startsWith('front-upper-') ? '#d6b48a' : '#c19a6b'))} roughness={0.55} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />}
             {piezaSel === b.id && moduloAislado && <Edges color="#f97316" linewidth={3} />}
-            <Edges color={b.moduleId && b.moduleId === selectedId ? '#ef4444' : (b.moduleId && pair.includes(b.moduleId) ? '#f59e0b' : '#3b2a1a')} linewidth={b.moduleId && (b.moduleId === selectedId || pair.includes(b.moduleId)) ? 3 : 1} />
+            <Edges color={b.moduleId && b.moduleId === selectedId ? '#ef4444' : (b.moduleId && pair.includes(b.moduleId) ? '#f59e0b' : b.vidrio ? '#0b0b0c' : '#3b2a1a')} linewidth={b.moduleId && (b.moduleId === selectedId || pair.includes(b.moduleId)) ? 3 : b.vidrio ? 3 : 1} />
             {(b.wall === 'A' || b.wall === 'B' || b.wall === 'C') && (
               <FrontOutline hw={(b.wall === 'A' ? b.sx : b.sy) / 2000} hh={b.sz / 2000} face={b.islandId ? 'z-' : b.wall === 'A' ? 'z+' : b.wall === 'B' ? 'x+' : 'x-'} depth={(b.wall === 'A' ? b.sy : b.sx) / 2000}
                 color={b.moduleId && b.moduleId === selectedId ? '#ef4444' : '#334155'} />
@@ -5167,6 +5217,8 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
             onContext={measureMode || !onSetModuleFronts ? undefined : (id) => { setEditingId(null); setContextId(id); }}
             onCloseContext={() => setContextId(null)}
             onChooseFronts={onSetModuleFronts}
+            onPatchModule={onPatchModule}
+            permiteVidrio={permiteVidrio}
             onSetTop={onSetModuleTopEdge}
             tono={colores?.fachada}
             onApplyMeasures={(id, m) => {

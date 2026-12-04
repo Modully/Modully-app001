@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { Appliance, ColumnItem, IslandItem, KitchenModule } from './types';
+import type { Appliance, ColumnItem, WindowItem, IslandItem, KitchenModule } from './types';
 import { CORNER_BLIND_OFFSET } from './boxes';
 import { CotaElectro, PUNTO_INFO, PuntoAdecuacion, cotasPorElectro, siglaPunto } from './puntos';
 
@@ -21,9 +21,10 @@ export const MiniEspacio: React.FC<{
   appliances: Appliance[];
   modules: KitchenModule[];
   columns: ColumnItem[];
+  ventanas?: WindowItem[];
   islands: IslandItem[];
   puntos: PuntoAdecuacion[];
-}> = ({ wallA, wallB, wallC, armB, armC, izq, der, appliances, modules, columns, islands, puntos }) => {
+}> = ({ wallA, wallB, wallC, armB, armC, izq, der, appliances, modules, columns, ventanas = [], islands, puntos }) => {
   const largoB = armB ? wallB : 0, largoC = armC ? wallC : 0;
   const fondo = Math.max(850, largoB, largoC, ...islands.map(i => i.dy + i.width + 150), ...columns.map(c => c.depth + 100));
   const fs = Math.max(wallA, fondo) / 38;          // tamaño de letra en mm del dibujo
@@ -121,6 +122,13 @@ export const MiniEspacio: React.FC<{
       <line x1={0} y1={-muro / 2} x2={wallA} y2={-muro / 2} stroke="#0f172a" strokeWidth={muro} />
       {armB && <line x1={-muro / 2} y1={0} x2={-muro / 2} y2={largoB} stroke="#0f172a" strokeWidth={muro} />}
       {armC && <line x1={wallA + muro / 2} y1={0} x2={wallA + muro / 2} y2={largoC} stroke="#0f172a" strokeWidth={muro} />}
+      {/* ventanas: tramo azul sobre el muro */}
+      {ventanas.filter(v => v.wall === 'A' || (v.wall === 'B' ? armB : armC)).map(v => {
+        const l = v.wall === 'A' ? wallA : v.wall === 'B' ? wallB : wallC, d0 = Math.min(v.distance, l), d1 = Math.min(v.distance + v.width, l);
+        return v.wall === 'A' ? <line key={v.id} x1={d0} y1={-muro / 2} x2={d1} y2={-muro / 2} stroke="#38bdf8" strokeWidth={muro * 0.7} />
+          : v.wall === 'B' ? <line key={v.id} x1={-muro / 2} y1={d0} x2={-muro / 2} y2={d1} stroke="#38bdf8" strokeWidth={muro * 0.7} />
+            : <line key={v.id} x1={wallA + muro / 2} y1={d0} x2={wallA + muro / 2} y2={d1} stroke="#38bdf8" strokeWidth={muro * 0.7} />;
+      })}
       {/* muros auxiliares: cierran el extremo libre */}
       {izq && (armB ? <line x1={0} y1={largoB + muro / 2} x2={CORNER_BLIND_OFFSET + 150} y2={largoB + muro / 2} stroke="#0f172a" strokeWidth={muro} /> : <line x1={-muro / 2} y1={0} x2={-muro / 2} y2={CORNER_BLIND_OFFSET + 150} stroke="#0f172a" strokeWidth={muro} />)}
       {der && (armC ? <line x1={wallA - CORNER_BLIND_OFFSET - 150} y1={largoC + muro / 2} x2={wallA} y2={largoC + muro / 2} stroke="#0f172a" strokeWidth={muro} /> : <line x1={wallA + muro / 2} y1={0} x2={wallA + muro / 2} y2={CORNER_BLIND_OFFSET + 150} stroke="#0f172a" strokeWidth={muro} />)}
