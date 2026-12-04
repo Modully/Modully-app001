@@ -20,6 +20,10 @@ Para revisar tipos: `npx tsc --noEmit`. Para compilar: `npm run build`.
 
 La pestaña **Configuración** tiene cuatro partes: **Gamas** (baja, media y alta, con las gamas que se quieran: calibres, colores, herrajes y corredera; al empezar una cocina se pregunta cuál usar), **Costos** (tabla general de precios), **Cuenta** (datos, logo y empresa de la cotización) y **Colores** (subir o quitar). Se guarda en el equipo y, con sesión, en la cuenta. Detalle en [CONTEXTO_PROYECTO.md](CONTEXTO_PROYECTO.md).
 
+## Ventanas y puertas de vidrio (cocinas)
+
+En **Espacio** se pueden poner **ventanas** por muro (desde el punto cero, ancho, alto y altura desde el piso): si el borde de abajo queda a 50 cm o menos sobre el módulo base, ese tramo no lleva aéreos. En los aéreos de gama media y alta hay **puertas de vidrio** bronce con marco de aluminio negro, que se despiezan como herraje (largo x ancho), y las puertas horizontales se eligen de una o de dos. Detalle en [CONTEXTO_PROYECTO.md](CONTEXTO_PROYECTO.md) (sección del 2026-12-03).
+
 ## Repositorio
 
 - Remoto `modully` → `Modully/Modully-app001` (rama `main`): el que publica Vercel.
