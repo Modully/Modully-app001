@@ -1313,17 +1313,35 @@ export default function App() {
     ? boxesConDiv.map(b => { const x = ajustesPieza[b.id]; return x ? { ...b, x: b.x + (x.dx ?? 0), y: b.y + (x.dy ?? 0), z: b.z + (x.dz ?? 0), sx: x.sx ?? b.sx, sy: x.sy ?? b.sy, sz: x.sz ?? b.sz, ajuste: x } : b; })
     : boxesConDiv), [boxesConDiv, ajustesPieza]);
   // Color solo de los módulos elegidos: sus frentes (puertas y cajones) llevan el color como ajuste de pieza; null los vuelve al color general
-  const colorearSeleccion = (nombre: string | null, igual = estIgual, est = estColor) => {
-    boxes.filter(b => b.kind === 'front' && b.moduleId && seleccion.includes(b.moduleId)).forEach(b => ajustarPieza(b.id, { color: nombre ?? undefined }));
-    // la estructura (laterales, bases, entrepaños…) del mismo color de la fachada o del color elegido, siempre RH
+  const colorearSeleccion = (nombre: string | null | undefined, igual = estIgual, est = estColor) => {
+    // nombre: color nuevo de las puertas; null: vuelve todo al color general; undefined: solo se reaplica la estructura
+    if (nombre !== undefined) boxes.filter(b => b.kind === 'front' && b.moduleId && seleccion.includes(b.moduleId) && !/^Frente cubiertero/.test(b.name)).forEach(b => ajustarPieza(b.id, { color: nombre ?? undefined }));
+    // fachada de CADA módulo: la que se le puso a mano o la de su nivel (aéreo, puente o bajo); el canto y los laterales a la vista siguen la de su propio mueble
+    const fachadaDe = (mid: string): string | null => {
+      if (nombre === null) return null;
+      if (nombre) return nombre;
+      const propio = boxes.find(b => b.kind === 'front' && b.moduleId === mid && !/^Frente cubiertero/.test(b.name))?.ajuste?.color;
+      if (propio) return propio;
+      const m = labeledModules.find(x => x.uniqueId === mid);
+      const nv = m?.esPuente ? nivelPU : m?.type === 'UPPER' ? acabados.MA : acabados.MB;
+      return nv.fach.color || acabados.MB.fach.color || faceColor || null;
+    };
+    // la estructura (laterales, bases, entrepaños, cajones…) del mismo color de la fachada o del color elegido, siempre RH
     // regla: lo que se ve sin muro (laterales expuestos), los puentes en L y las golas van siempre del color de la fachada; el fondo no se toca
-    const nom = igual ? nombre : est;
-    boxes.filter(b => b.kind === 'panel' && b.moduleId && seleccion.includes(b.moduleId) && !/^(Espaldar|Fondo)|fondo/.test(b.name)).forEach(b => {
+    boxes.filter(b => b.kind === 'panel' && b.moduleId && seleccion.includes(b.moduleId) && !/^(Espaldar|Fondo)/.test(b.name)).forEach(b => {
+      const fach = fachadaDe(b.moduleId!);
+      const nom = igual ? fach : est;
       const vistoFachada = b.expuesto || /^(Gola superior|Gola media|Puente L|Frente interior|Visto|Pieza de dilatación|Dilatada)/.test(b.name);
-      ajustarPieza(b.id, { color: vistoFachada ? (nombre ?? undefined) : nom ? `${nom} RH` : undefined });
+      // el canto que se ve (frente de laterales, bases, techos y entrepaños) va del color de la fachada de su mueble cuando la estructura es de otro color
+      const conCanto = !vistoFachada && !igual && !!fach && /^(Lateral(?! cajón)|Base|Techo|Tapa(?! base)|Entrepaño)/.test(b.name);
+      ajustarPieza(b.id, { color: vistoFachada ? (fach ?? undefined) : nom ? `${nom} RH` : undefined, colorCanto: conCanto ? fach! : undefined });
+    });
+    // el frente del cubiertero es parte de la caja del cajón: va del color de la estructura
+    boxes.filter(b => b.kind === 'front' && b.moduleId && seleccion.includes(b.moduleId) && /^Frente cubiertero/.test(b.name)).forEach(b => {
+      const fach = fachadaDe(b.moduleId!), nom = igual ? fach : est;
+      ajustarPieza(b.id, { color: nom ? `${nom} RH` : undefined });
     });
   };
-  const colorFachadaSel = () => { const c = boxes.find(b => b.kind === 'front' && b.moduleId && seleccion.includes(b.moduleId))?.ajuste?.color; return c ?? null; };
   const ajustarPieza = (id: string, patch: AjustePieza | null) => setAjustesPieza(prev => {
     if (!patch) { const { [id]: _quitar, ...resto } = prev; return resto; }
     return { ...prev, [id]: { ...prev[id], ...patch } };
@@ -7189,7 +7207,7 @@ export default function App() {
                       <div className="text-[11px] font-semibold text-slate-800">¿La estructura va del mismo color de la fachada?</div>
                       <div className="grid grid-cols-2 gap-1.5">
                         {([[true, 'Sí'], [false, 'No']] as const).map(([v, t]) => (
-                          <button key={t} type="button" onClick={() => { setEstIgual(v); colorearSeleccion(colorFachadaSel(), v, estColor); }}
+                          <button key={t} type="button" onClick={() => { setEstIgual(v); colorearSeleccion(undefined, v, estColor); }}
                             className={`py-1.5 rounded-lg text-[10px] font-black uppercase border-2 ${estIgual === v ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'}`}>{t}</button>
                         ))}
                       </div>
@@ -7198,7 +7216,7 @@ export default function App() {
                           <div className="text-[10px] font-semibold text-slate-500">Color de la estructura</div>
                           <div className="flex flex-wrap gap-2">
                             {['Blanco', 'Arena', 'Riviera', 'Bosco', 'Nuez', 'Humo', 'Risco', 'Negro'].map(n => colorDeCatalogo(n)).filter(Boolean).map(cat => (
-                              <button key={cat!.nombre} type="button" onClick={() => { setEstColor(cat!.nombre); colorearSeleccion(colorFachadaSel(), false, cat!.nombre); }}
+                              <button key={cat!.nombre} type="button" onClick={() => { setEstColor(cat!.nombre); colorearSeleccion(undefined, false, cat!.nombre); }}
                                 title={cat!.nombre === 'Blanco' ? 'Blanco RH' : `${cat!.nombre} RH`} aria-label={`Estructura ${cat!.nombre}`}
                                 className={`w-7 h-7 rounded-lg border transition-all ${estColor === cat!.nombre ? 'ring-2 ring-indigo-600 ring-offset-1 border-slate-400 scale-105' : 'border-slate-300 hover:scale-105'}`} style={{ background: cat!.hex }} />
                             ))}
@@ -7208,7 +7226,7 @@ export default function App() {
                       )}
                     </div>
                   )}
-                  {multi && <button type="button" onClick={() => colorearSeleccion(null)} className="text-[11px] font-medium text-slate-500 hover:text-indigo-600 hover:underline">Volver al color general</button>}
+                  {multi && <button type="button" onClick={() => colorearSeleccion(null, true)} className="text-[11px] font-medium text-slate-500 hover:text-indigo-600 hover:underline">Volver al color general</button>}
                   <div className="relative">
                     <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
