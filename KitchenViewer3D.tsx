@@ -5025,7 +5025,7 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
         )}
 
         {/* Canto del frente de la estructura blanca: en el color de la fachada (solo el canto del frente, el que se ve entre las puertas) */}
-        {colores && vBoxes.filter(b => b.kind === 'panel' && (colores.cantoFachada || !!b.ajuste?.colorCanto) && !b.islandId && !!b.moduleId && /^(Lateral(?! cajón)|Base|Techo|Tapa(?! base)|Entrepaño)/.test(b.name) && !/tall-/.test(b.moduleId ?? '') && (b.id.startsWith('panel-upper-') ? vis.upper : vis.lower)).map(b => {
+        {colores && vBoxes.filter(b => b.kind === 'panel' && (colores.cantoFachada || !!b.ajuste?.colorCanto) && !b.islandId && !!b.moduleId && /^(Lateral(?! cajón)|Base|Techo|Tapa(?! base))/.test(b.name) && !/tall-/.test(b.moduleId ?? '') && (b.id.startsWith('panel-upper-') ? vis.upper : vis.lower)).map(b => {
           const up = b.id.startsWith('panel-upper-');
           const est = up ? colores.ma : colores.mb, fach = b.ajuste?.colorCanto ? colorDeCatalogo(b.ajuste.colorCanto)?.hex : fachadaDe(colores, b.moduleId!, up); // canto elegido a mano (módulos con estructura de otro color) o el de la fachada
           if (!fach || (!b.ajuste?.colorCanto && est === fach)) return null; // solo si la estructura y la fachada son de distinto color

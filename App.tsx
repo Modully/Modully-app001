@@ -1333,7 +1333,7 @@ export default function App() {
       const nom = igual ? fach : est;
       const vistoFachada = b.expuesto || /^(Gola superior|Gola media|Puente L|Frente interior|Visto|Pieza de dilatación|Dilatada)/.test(b.name);
       // el canto que se ve (frente de laterales, bases, techos y entrepaños) va del color de la fachada de su mueble cuando la estructura es de otro color
-      const conCanto = !vistoFachada && !igual && !!fach && /^(Lateral(?! cajón)|Base|Techo|Tapa(?! base)|Entrepaño)/.test(b.name);
+      const conCanto = !vistoFachada && !igual && !!fach && /^(Lateral(?! cajón)|Base|Techo|Tapa(?! base))/.test(b.name);
       ajustarPieza(b.id, { color: vistoFachada ? (fach ?? undefined) : nom ? `${nom} RH` : undefined, colorCanto: conCanto ? fach! : undefined });
     });
     // el frente del cubiertero es parte de la caja del cajón: va del color de la estructura
