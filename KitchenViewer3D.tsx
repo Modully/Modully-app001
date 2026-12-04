@@ -3207,6 +3207,18 @@ const ElegirCajonero: React.FC<{ actual?: CajonTipo; onElegir: (t: CajonTipo) =>
     <button className="w-full py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-black" onClick={onAtras}>Volver</button>
   </div>
 );
+/** Marco de aluminio negro de una puerta de vidrio: cuatro perfiles de 22 mm al borde de la hoja; el vidrio bronce queda en medio */
+const MarcoVidrio: React.FC<{ b: Box }> = ({ b }) => {
+  const f = 0.022, ax = b.wall === 'A';
+  const W = (ax ? b.sx : b.sy) / 1000, H = b.sz / 1000, D = (ax ? b.sy : b.sx) / 1000 + 0.004;
+  const barra = (k: string, w: number, h: number, x: number, y: number) => (
+    <mesh key={k} position={ax ? [x, y, 0] : [0, y, x]} raycast={() => null}>
+      <boxGeometry args={ax ? [w, h, D] : [D, h, w]} />
+      <meshStandardMaterial color="#0b0b0c" metalness={0.6} roughness={0.35} />
+    </mesh>
+  );
+  return <>{barra('t', W, f, 0, H / 2 - f / 2)}{barra('b', W, f, 0, -H / 2 + f / 2)}{barra('l', f, H - 2 * f, -W / 2 + f / 2, 0)}{barra('r', f, H - 2 * f, W / 2 - f / 2, 0)}</>;
+};
 /** Opciones de las puertas de un aéreo: una o dos puertas horizontales y, en gama media y alta, puertas de vidrio con marco de aluminio negro */
 const OpcionesPuertasAereo: React.FC<{ module: KitchenModule; onPatch?: (id: string, patch: Partial<KitchenModule>) => void; permiteVidrio?: boolean }> = ({ module, onPatch, permiteVidrio }) => {
   if (!onPatch || module.type !== 'UPPER' || !module.detailed || module.frontsLayout === 'open') return null;
@@ -5031,6 +5043,7 @@ export const KitchenViewer3D: React.FC<KitchenViewer3DProps> = ({
             {b.vidrio ? <meshPhysicalMaterial color="#9a7448" transparent opacity={0.5} roughness={0.08} metalness={0.15} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} /> : <MatVeta hex={ajusteHex(b) ?? ((/tall-pantry/.test(b.moduleId ?? '') ? colores?.fachadaAL ?? colores?.fachada : /tall-oven/.test(b.moduleId ?? '') ? colores?.fachadaTH ?? colores?.fachada : b.moduleId && colores?.puentes?.includes(b.moduleId) ? colores.fachadaPU ?? colores.fachadaMA ?? colores.fachada : b.id.startsWith('front-upper-') ? colores?.fachadaMA ?? colores?.fachada : colores?.fachada) ?? (b.id.startsWith('front-upper-') ? '#d6b48a' : '#c19a6b'))} roughness={0.55} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />}
             {piezaSel === b.id && moduloAislado && <Edges color="#f97316" linewidth={3} />}
             <Edges color={b.moduleId && b.moduleId === selectedId ? '#ef4444' : (b.moduleId && pair.includes(b.moduleId) ? '#f59e0b' : b.vidrio ? '#0b0b0c' : '#3b2a1a')} linewidth={b.moduleId && (b.moduleId === selectedId || pair.includes(b.moduleId)) ? 3 : b.vidrio ? 3 : 1} />
+            {b.vidrio && <MarcoVidrio b={b} />}
             {(b.wall === 'A' || b.wall === 'B' || b.wall === 'C') && (
               <FrontOutline hw={(b.wall === 'A' ? b.sx : b.sy) / 2000} hh={b.sz / 2000} face={b.islandId ? 'z-' : b.wall === 'A' ? 'z+' : b.wall === 'B' ? 'x+' : 'x-'} depth={(b.wall === 'A' ? b.sy : b.sx) / 2000}
                 color={b.moduleId && b.moduleId === selectedId ? '#ef4444' : '#334155'} />
